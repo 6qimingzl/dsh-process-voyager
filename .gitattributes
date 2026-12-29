@@ -1,0 +1,5 @@
+# Preserve the input bytes used for the build identifier.
+src/** -text
+scripts/build.mjs -text
+package.json -text
+*.png binary

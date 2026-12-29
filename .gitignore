@@ -1,0 +1,15 @@
+node_modules/
+lib/
+*.tgz
+*.zip
+*.log
+.env
+.env.*
+.npm-cache/
+coverage/
+qa/
+reports/
+.DS_Store
+Thumbs.db
+.story-r17-*/
+.r14-test-*/
