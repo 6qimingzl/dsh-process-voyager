@@ -1,0 +1,3 @@
+export type SemanticReadingProtocol='p025'|'p026'
+export type ReadingBlock='output-limit'|'unknown-usage'|'budget-protection'|'provider-unavailable'|'route-paused'
+export type SemanticOnceView={id:string;state:'offered'|'armed'|'working'|'sent'|'adopted'|'rejected'|'covered-locally'|'no-new-reading'|'not-sent'|'cancelled'|'outdated'|'closed';mode:'follow'|'configured'|'local';model:string;endpoint?:string;turnId:string;expiresAt:number;maxOutputTokens:512;readingProtocol?:SemanticReadingProtocol;blockedReason?:ReadingBlock;dispatched?:boolean;measured?:Partial<Record<'inputTokens'|'outputTokens'|'reasoningTokens'|'cacheReadTokens'|'cacheWriteTokens'|'totalTokens',number>>}
