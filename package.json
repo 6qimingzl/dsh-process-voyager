@@ -1,0 +1,60 @@
+{
+  "name": "dsh-process-voyager",
+  "version": "0.1.0-beta.5.story.22",
+  "description": "在对话右侧跟进长任务。查看当前进展和需要你确认的事项，用流程图回顾关键步骤，点开操作记录查看原文。",
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.2 || 0.4.0-rc.1",
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "locale/zh.json",
+    "locale/en.json",
+    "docs/DETAIL.md",
+    "docs/DETAIL.en.md",
+    "docs/preview.zh.png",
+    "docs/preview.en.png",
+    "PRIVACY.md",
+    "CHANGELOG.md",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.7.0"
+  },
+  "publishConfig": {
+    "tag": "beta"
+  }
+}
