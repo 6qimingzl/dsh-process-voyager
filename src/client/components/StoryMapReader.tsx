@@ -1,13 +1,15 @@
+import {operationStatus} from '../../core/story/operationRecords.ts'
+import {stageOutline} from '../../core/story/taskOutline.ts'
 import {ActionOutline} from './ActionOutline.tsx'
 import {storyLineBudget} from '../../core/fishboneLayout.ts'
 import {CommandDisclosure,type CommandGrant} from './CommandDisclosure.tsx'
 import {operationStateLabel,operationGroupNotice,type OperationRecord} from '../../core/story/operationRecords.ts'
 import * as React from 'react'
-import type {StoryLine} from '../../core/story/reading.ts'
+import {fullLead,relatedSteps,type StoryLine} from '../../core/story/reading.ts'
 import type {SummaryLevel,SnapshotResponse} from '../../core/types.ts'
 import type {FishboneNode} from '../../core/fishbone.ts'
 import type {TurnRef} from '../../core/turnScope.ts'
-import {storyRound,storyOperations,recordHeading,storyStageLead,storyNodeUpdate,storyReadingText,storyModelLabel,storyPublicSources,sameStoryText,within,type StoryMap,type TurnStory,type StoryMapLang as Lang} from '../storyMap.ts'
+import {storyBranchRole,nodeChapters,storyRound,storyOperations,recordHeading,storyStageLead,storyNodeUpdate,storyReadingText,storyModelLabel,storyPublicSources,sameStoryText,within,type StoryMap,type TurnStory,type StoryMapLang as Lang} from '../storyMap.ts'
 import {useRemovedReadingFocus} from '../readingFocus.ts'
 import {JumpButton,type T} from './parts.tsx'
 import {MapDeferredStages} from './MapDeferredStages.tsx'
@@ -18,16 +20,18 @@ const say=(l:Lang,z:string,e:string)=>l==='zh'?z:e
 type Props={selectedId?:string|null;snapshot:SnapshotResponse;stories:StoryMap;turns:readonly TurnRef[];nodes:readonly FishboneNode[];
  hits:ReadonlySet<string>;lang:Lang;level:SummaryLevel;t:T;onEvidence?:Open;onNode:(id:string)=>void;panorama?:boolean;goalInHeader?:string}
 const ident=(l:StoryLine)=>JSON.stringify([l.seq,l.kind,l.unitIds,l.text,l.interpretation])
-/** Full mode can lead with an attributed interpretation. This choice changes
- * reading order only; the chapter still uses the actual path / evidence. */
-function fullLead(lines:readonly StoryLine[]){
- const lead=storyStageLead(lines)
- return lines.filter(l=>l.heading&&l.origin==='model'&&!l.historyOnly).sort((a,b)=>b.seq-a.seq)[0]??lead.proposal??(lead.head?.origin==='model'?lead.head:lines.find(l=>l.origin==='model'))
+function StepDisclosures({steps,v,turn,lang,t,onEvidence}:Omit<React.ComponentProps<typeof StorySources>,'line'> & {steps:StoryLine[]}){
+ const labels={support:say(lang,'辅助步骤','Support'),detour:say(lang,'其他尝试','Alternative'),ruled_out:say(lang,'已排除','Ruled out')}
+ return steps.length?<ol style={{paddingInlineStart:22,margin:'6px 0'}}>{steps.map(step=>
+  <li key={ident(step)} dir="auto"><details className="dsv-p025-receipts">
+   <summary>{step.path&&step.path.role!=='spine'?<small className="dsv-muted">{labels[step.path.role]} · </small>:null}{step.heading}</summary>
+   <StoryStatement line={step} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>
+  </details></li>)}</ol>:null
 }
 function ActualIssues({v,ids,lang}:{v:TurnStory;ids:readonly string[];lang:Lang}){
  const rows=ids.flatMap(id=>v.actions?.byUnit.get(id)??[])
- const failed=rows.filter(c=>c.state==='failed').length,waiting=rows.filter(c=>c.state==='pending').length
- return failed||waiting?<small data-story-actual-issues="">{[failed?say(lang,'报错 '+failed,'Errors: '+failed):'',waiting?say(lang,'等待返回 '+waiting,'Awaiting: '+waiting):''].filter(Boolean).join(' · ')}</small>:null
+ const status=operationStatus(rows,lang==='en')
+ return status?<small data-story-actual-issues="">{status}</small>:null
 }
 /** Long public messages use an explicit disclosure, never sentence clipping.
  * The threshold is for presentation only and never applies to AI synthesis. */
@@ -45,32 +49,22 @@ export function StoryMapFocus({scope,obscured=false}:{scope:React.RefObject<HTML
 }
 type Stop={target:string;turn:number;title:string;branch:boolean}
 function StageNav({items,lang,onNode,selectedId}:{items:Stop[]}&Pick<Props,'lang'|'onNode'|'selectedId'>){
- const list=React.useRef<HTMLOListElement>(null)
  const pos=items.findIndex(x=>x.target===selectedId)
- React.useLayoutEffect(()=>{
-  const el=list.current,button=el?.querySelector<HTMLElement>('[aria-current="step"]')
-  if(!button||!el)return
-  const a=el.getBoundingClientRect(),b=button.getBoundingClientRect()
-  if(b.left<a.left||b.right>a.right)el.scrollLeft+=(b.left+b.right-a.left-a.right)/2
- },[selectedId,pos])
+ const label=say(lang,'跳转步骤','Go to step')
+ const multi=items.some(item=>item.turn!==items[0].turn)
  const move=(direction:number)=>{
   const index=pos<0?(direction>0?0:items.length-1):pos+direction
-  const target=items[index]?.target
-  if(target)onNode(target)
+  if(items[index])onNode(items[index].target)
  }
- const many=items.length>1
- return <nav className="dsv-stops" aria-label={say(lang,'关键步骤','Key steps')}>
-  <header><strong>{say(lang,'关键步骤','Key steps')}</strong>
-   <small>{pos<0?say(lang,'共 '+items.length+' 步',items.length+' steps'):(pos+1)+' / '+items.length}</small>
-   {many?<div><button type="button" disabled={pos===0} onClick={()=>move(-1)} title={say(lang,'上一步','Previous step')} aria-label={say(lang,'上一步','Previous step')}>‹</button>
-   <button type="button" disabled={pos===items.length-1} onClick={()=>move(1)} title={say(lang,'下一步','Next step')} aria-label={say(lang,'下一步','Next step')}>›</button></div>:null}
-  </header>
-  <ol ref={list}>{items.map(({turn,target,title,branch},i)=><li key={target}>
-   <button type="button" data-route-stage-id={target} aria-current={target===selectedId?'step':undefined} title={title} onClick={()=>onNode(target)}>
-    <small>{String(i+1).padStart(2,'0')} · {say(lang,'第 '+turn+' 轮','Turn '+turn)}{branch?say(lang,' · 分支',' · Branch'):''}</small>
-    <span dir="auto">{title}</span>
-   </button>
-  </li>)}</ol>
+ return <nav className="dsv-stops" aria-label={label}>
+  <select aria-label={label} value={pos<0?'':items[pos].target} onChange={e=>onNode(e.target.value)}>
+   <option disabled value="">{label} · {say(lang,'共 '+items.length+' 步',items.length+' steps')}</option>
+   {items.map(({target,title,turn,branch},i)=><option key={target} value={target}>
+    {multi?say(lang,'第 '+turn+' 轮 · ','Turn '+turn+' · '):''}{i+1}. {branch?'↳ ':''}{title}
+   </option>)}
+  </select>
+  <button type="button" disabled={pos===0} onClick={()=>move(-1)} aria-label={say(lang,'上一步','Previous step')}>‹</button>
+  <button type="button" disabled={pos===items.length-1} onClick={()=>move(1)} aria-label={say(lang,'下一步','Next step')}>›</button>
  </nav>
 }
 
@@ -86,8 +80,8 @@ export function StoryMapReader(p:Props){
    const r=storyRound(v,turn,new Set(owners.keys()))
    const labels=new Map<string,string>()
    for(const c of r.chapters){
-    const n=owners.get(c.evidence[0])
     const line=fullLead(c.lines)??storyStageLead(c.lines).head
+    const n=owners.get(line?.sourceRefs?.find(r=>r.seq===(line.focusSeq??line.seq))?.unitId??c.evidence[0])
     if(n&&line&&!labels.has(n.id))labels.set(n.id,line.heading||line.text)
    }
    return ns.flatMap(n=>{
@@ -104,7 +98,7 @@ export function StoryMapReader(p:Props){
   if(!items.length&&!lead)return null
   return <section className="dsv-p027-route dsv-stage-strip" data-story-map="" data-overlay-ui aria-label={say(p.lang,'步骤导航','Step navigation')}>
    {items.length?<StageNav items={items} selectedId={p.selectedId} lang={p.lang} onNode={p.onNode}/>:null}
-   {lead&&v&&last?<aside className="dsv-map-p025-notes dsv-p027-lead"><strong>{lead.turnSource?.kind==='goal'?say(p.lang,'任务目标','Task goal'):lead.turnSource?.kind==='reply'?say(p.lang,'本轮答复','Reply'):say(p.lang,'最新进展','Latest update')}</strong><StoryStatement line={lead} v={v} turn={last} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/></aside>:null}
+   {lead&&v&&last?<details className="dsv-map-p025-notes dsv-p027-lead"><summary>{lead.turnSource?.kind==='goal'?say(p.lang,'任务目标','Task goal'):lead.turnSource?.kind==='reply'?say(p.lang,'本轮答复','Reply'):say(p.lang,'最新进展','Latest update')}</summary><StoryStatement line={lead} v={v} turn={last} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/></details>:null}
   </section>
  }
  const readable=p.turns.flatMap(turn=>{
@@ -137,57 +131,67 @@ export function StoryMapReader(p:Props){
     </div>
    }
    const full=p.snapshot.preferences.aiParticipation==='full'
-   const authored=new Map(round.chapters.flatMap(c=>{
-    const line=full?fullLead(c.lines):undefined
-    return line?[[c.id,{line,anchor:nodes.find(n=>n.unitIds.includes(c.evidence[0]))}] as const]:[]
-   }))
+   const outline=full?stageOutline(round.chapters):[]
+   const position=new Map(outline.map((step,i)=>[step.id,i+1]))
+   const owners=new Map(nodes.flatMap(n=>n.unitIds.map(id=>[id,n] as const)))
+   const authored=new Map(outline.map(item=>[item.id,{...item,anchor:owners.get(item.focus.unitId)}]))
+   const counts=new Map<string,number>()
+   for(const {anchor} of authored.values())if(anchor)counts.set(anchor.id,(counts.get(anchor.id)??0)+1)
    // If one interpretation sits on an existing neutral grouped node, expose
    // that node's whole factual record in its fold. This does not admit any
    // extra operation as a source of the AI claim or alter the map's grouping.
    const folds=new Map(round.chapters.flatMap(c=>{
     const owner=authored.get(c.id);if(!owner)return []
-    const sole=owner.anchor&&[...authored.values()].filter(x=>x.anchor?.id===owner.anchor?.id).length===1
+    const sole=owner.anchor&&counts.get(owner.anchor.id)===1
     return [[c.id,[...new Set([...c.evidence,...owner.line.unitIds,...(sole?owner.anchor!.unitIds:[])])].filter(id=>units.has(id))] as const]
    }))
    const inFold=new Set([...folds.values()].flat())
    const unassigned=round.unassigned.filter(id=>!inFold.has(id))
    const activity=recordHeading(v,unassigned,p.lang)
-   const adopted=[...authored.values()].map(x=>x.line)
+   const adopted=outline.flatMap(item=>[item.line,...item.steps])
    // A quotation already available via the interpretation's source disclosure
    // should not become another full paragraph on the same reading path. If a
    // citation is not an exact admitted public update, retain the turn note.
    const quoted=new Set(adopted.flatMap(l=>storyPublicSources(v,l).map(q=>q.seq)))
    const entries=[
     ...notes.filter(l=>!quoted.has(l.seq)).map(l=>({seq:l.seq,key:'t'+ident(l),line:l,chapter:undefined})),
-    ...round.chapters.map(c=>({seq:c.lines[0].seq,key:c.id,line:c.lines[0],chapter:c})),
+    ...round.chapters.map(c=>({seq:authored.get(c.id)?.focus.seq??c.lines[0].seq,key:c.id,line:c.lines[0],chapter:c})),
    ].sort((a,b)=>a.seq-b.seq)
    return <div key={turn.turnId} className="dsv-route-turn" data-route-turn={turn.turnId}>
     <div className="dsv-phase-heading"><strong>{say(p.lang,'第 '+turn.turnIndex+' 轮','Turn '+turn.turnIndex)}</strong></div>
     {entries.map(({line,chapter,key})=>{
-      const target=chapter&&nodes.find(n=>n.unitIds.includes(chapter.evidence[0]))
-      const lead=chapter?storyStageLead(chapter.lines):{head:line,change:undefined,proposal:undefined}
+      const item=chapter&&authored.get(chapter.id)
+      const target=item?.anchor??(chapter&&owners.get(chapter.evidence[0]))
+      const lead=chapter&&!item?storyStageLead(chapter.lines):{head:line,change:undefined,proposal:undefined}
       const {head,change,proposal}=lead
-      const primary=p.snapshot.preferences.aiParticipation==='full'&&chapter?fullLead(chapter.lines):undefined
-      if(chapter&&primary){
+      const primary=item?.line
+      if(chapter&&item&&primary){
        const detail=chapter.lines.filter(l=>l!==primary&&!sameStoryText(l.text,primary.text))
-       const extraHeadings=[...new Set(detail.filter(l=>!l.historyOnly&&l.heading&&l.heading!==primary.heading).sort((a,b)=>a.seq-b.seq).map(l=>l.heading!))]
+       const steps=item.steps.filter(s=>!storyBranchRole(s))
+       const branches=item.steps.filter(storyBranchRole)
        // A proposal can cite preceding actions. Retain exact source ownership;
        // do not broaden an evidence fold to every action of the turn.
        const ids=folds.get(chapter.id)??chapter.evidence
        const preview:React.CSSProperties={display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:storyLineBudget(p.level),overflow:'hidden',lineHeight:'20px',overflowWrap:'anywhere'}
        const branch=target?.isBranch&&target.attachmentOrigin==='ai-reference'
-       return <div className="dsv-p025-point" key={key} data-story-stage={chapter.id} style={branch?{marginInlineStart:16,borderInlineStart:'2px solid var(--dsv-accent)',paddingInlineStart:10}:undefined}>
-        {branch?<small className="dsv-muted">{say(p.lang,'↳ 分支','↳ AI branch')}</small>:null}
+       const role=primary.path?.role
+       const roleName=role==='detour'?say(p.lang,'其他尝试','Alternative'):role==='ruled_out'?say(p.lang,'已排除','Ruled out'):role==='support'||branch?say(p.lang,'辅助步骤','Support'):undefined
+       return <div className="dsv-p025-point" key={key} data-story-stage={chapter.id} data-selected={target?.id&&target.id===p.selectedId||undefined} style={branch?{marginInlineStart:16,borderInlineStart:'2px solid var(--dsv-accent)',paddingInlineStart:10}:undefined}>
+        <div className="dsv-stage-caption"><span>{String(position.get(chapter.id)).padStart(2,'0')+' · '+(roleName||say(p.lang,'主线','Main'))}</span>
+        {target&&target.id===p.selectedId?<strong>{say(p.lang,'已选中','Selected')}</strong>:null}</div>
         {target?<button type="button" className="dsv-phase-one dsv-phase-jump" data-stage-target={target.id} data-node-id={target.id} onClick={()=>p.onNode(target.id)}><strong dir="auto" style={preview} title={primary.text} data-story-reading={primary.interpretation??'model'}>{primary.heading||primary.text}</strong></button>:<p dir="auto" data-story-reading={primary.interpretation??'model'}>{storyReadingText(primary,p.lang)}</p>}
         {primary.heading&&primary.interpretation==='model-proposal'&&p.level!=='high'&&p.level!=='extreme'&&
           !storyPublicSources(v,primary).some(note=>sameStoryText(note.text,primary.text))?
           <p style={{...preview,WebkitLineClamp:p.level==='low'?4:2,margin:'3px 0'}} dir="auto">{primary.text}</p>:null}
-        {p.level==='low'&&extraHeadings.map(h=><div key={h} className="dsv-muted" dir="auto">{h}</div>)}
+        {branches.length?<div className="dsv-phase-forks"><StepDisclosures steps={branches} v={v} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/></div>:null}
+        {steps.length?<details className="dsv-p025-receipts" data-phase-actions=""><summary>{say(p.lang,'阶段内步骤','Steps in this phase')} · {steps.length}</summary>
+         <StepDisclosures steps={steps} v={v} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/>
+        </details>:null}
         <ActualIssues v={v} ids={ids} lang={p.lang}/>
         <MapDeferredStages className="dsv-p025-receipts" count={ids.length} summary={say(p.lang,'查看依据与操作','Sources and actions')}>{()=><>
          {primary.heading?<p dir="auto" data-story-complete="">{primary.text}</p>:null}
          <StorySources inside line={primary} v={v} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/>
-         {detail.map(l=><StoryStatement key={ident(l)} line={l} v={v} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/>)}
+         {detail.filter(l=>!item.steps.includes(l)).map(l=><StoryStatement key={ident(l)} line={l} v={v} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/>)}
          <StoryOperations raw v={v} ids={ids} snapshot={p.snapshot} turn={turn} lang={p.lang} t={p.t} onEvidence={p.onEvidence}/>
         </>}</MapDeferredStages>
        </div>
@@ -210,8 +214,9 @@ export function StoryMapReader(p:Props){
 /** Selected action/goal uses the same chapter and evidence as the path; an old
  * explanation is never used to populate the new inspector on grant loss. */
 function nodeLines(v:TurnStory,turn:TurnRef,node:FishboneNode,units:ReadonlySet<string>,includeTurnText=true){
- const r=storyRound(v,turn,units,includeTurnText),ids=new Set(node.unitIds.filter(id=>units.has(id)))
- const all=node.kind==='goal'?r.outcome:r.chapters.filter(c=>c.evidence.some(id=>ids.has(id))).flatMap(c=>c.lines.filter(l=>l.unitIds.some(id=>ids.has(id))))
+ const ids=new Set(node.unitIds.filter(id=>units.has(id)))
+ const all=node.kind==='goal'?storyRound(v,turn,units,includeTurnText).outcome:
+  nodeChapters(v,ids).flatMap(c=>c.lines.filter(l=>within(l,units)&&l.unitIds.some(id=>ids.has(id))))
  return all.filter(l=>!(l.interpretation==='model-proposal'&&all.some(x=>x.interpretation!=='model-proposal'&&sameStoryText(l.text,x.text))))
 }
 export function hasFullNodeReading(stories:StoryMap|undefined,node:FishboneNode|undefined,snapshot:SnapshotResponse,units:ReadonlySet<string>){
@@ -219,7 +224,7 @@ export function hasFullNodeReading(stories:StoryMap|undefined,node:FishboneNode|
  const v=stories.get(node.turnIndex),turn=snapshot.journey.turns.find(tr=>tr.turnIndex===node.turnIndex)
  return !!(v&&turn&&fullLead(nodeLines(v,turn,node,units)))
 }
-export function StoryNodeRecord({stories,node,snapshot,units,lang,t,onEvidence,grant,includeTurnText=true}:{stories:StoryMap;node:FishboneNode;snapshot:SnapshotResponse;units:ReadonlySet<string>;lang:Lang;t:T;onEvidence?:Open;grant?:CommandGrant;includeTurnText?:boolean}){
+export function StoryNodeRecord({focusLine,stories,node,snapshot,units,lang,t,onEvidence,grant,includeTurnText=true}:{focusLine?:StoryLine;stories:StoryMap;node:FishboneNode;snapshot:SnapshotResponse;units:ReadonlySet<string>;lang:Lang;t:T;onEvidence?:Open;grant?:CommandGrant;includeTurnText?:boolean}){
  const v=stories.get(node.turnIndex),turn=snapshot.journey.turns.find(tr=>tr.turnIndex===node.turnIndex)
  if(!v||!turn||node.kind!=='unit'&&node.kind!=='goal')return null
  const ids=new Set(node.unitIds.filter(id=>units.has(id)))
@@ -227,15 +232,17 @@ export function StoryNodeRecord({stories,node,snapshot,units,lang,t,onEvidence,g
  const lines=nodeLines(v,turn,node,units,includeTurnText)
  const quoted=update&&lines.some(l=>storyPublicSources(v,l).some(q=>q.seq===update.seq))
  if(!lines.length&&!ids.size)return null
- const primary=snapshot.preferences.aiParticipation==='full'&&node.kind==='unit'?fullLead(lines):undefined
+ const primary=snapshot.preferences.aiParticipation==='full'&&node.kind==='unit'?(focusLine&&lines.includes(focusLine)?focusLine:fullLead(lines)):undefined
  if(primary){
+  const steps=relatedSteps(lines,primary)
   const owned=[...new Set([...ids,...primary.unitIds])].filter(id=>units.has(id))
   return <div data-story-inspector=""><p data-story-reading={primary.interpretation??'model'} dir="auto">{storyReadingText(primary,lang)}</p>
+   <StepDisclosures steps={steps} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>
    <ActualIssues v={v} ids={owned} lang={lang}/>
    <MapDeferredStages className="dsv-p025-receipts" count={owned.length} summary={say(lang,'查看依据与操作','Sources and actions')}>{()=><>
     <StorySources inside line={primary} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>
     {update&&!storyPublicSources(v,primary).some(l=>l.seq===update.seq)?<StoryStatement line={update} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>:null}
-    {lines.filter(l=>l!==primary&&!sameStoryText(l.text,primary.text)).map(l=><StoryStatement key={ident(l)} line={l} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>)}
+    {lines.filter(l=>l!==primary&&!steps.includes(l)&&!sameStoryText(l.text,primary.text)).map(l=><StoryStatement key={ident(l)} line={l} v={v} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>)}
     <StoryOperations grant={grant} raw v={v} ids={owned} snapshot={snapshot} turn={turn} lang={lang} t={t} onEvidence={onEvidence}/>
    </>}</MapDeferredStages>
   </div>
@@ -248,11 +255,11 @@ export function StorySources({line:v,v:turnView,turn,lang,t,onEvidence,inside=fa
  const source=v.turnSource
  if(source)return <details className="dsv-p025-receipts"><summary>{say(lang,'出处','Source')}</summary>
    <small>{say(lang,'第 '+turn.turnIndex+' 轮 · 消息 #'+source.eventSeq,'Turn '+turn.turnIndex+' · message #'+source.eventSeq)}</small>
-   <JumpButton sessionId={turnView.index.sessionId} turn={turn.turnIndex} seq={source.eventSeq} label={say(lang,'前往这一轮','Open this turn')} t={t} quiet/></details>
+   <JumpButton sessionId={turnView.index.sessionId} turn={turn.turnIndex} seq={source.eventSeq} quote={v.text} label={say(lang,'在对话中定位','Locate in chat')} t={t} quiet/></details>
  const quotes=storyPublicSources(turnView,v)
  const refs=(v.sourceRefs??v.unitIds.map(unitId=>({unitId,seq:undefined,callId:undefined}))).filter(r=>!(inside&&r.callId)&&!quotes.some(q=>q.seq===r.seq&&!r.callId))
  if(!onEvidence&&!quotes.length)return null
- const content=<>{quotes.map(q=><div key={ident(q)}><small>{say(lang,'公开原话 · 消息 #','Public update · message #')}{q.seq}</small><p dir="auto" style={{whiteSpace:'pre-wrap'}}>{q.text}</p><JumpButton sessionId={turnView.index.sessionId} turn={turn.turnIndex} seq={q.seq} label={say(lang,'前往这一轮','Open this turn')} t={t} quiet/></div>)}{onEvidence?refs.map((r,i)=><button className="dsv-btn is-quiet" type="button" key={JSON.stringify([r.unitId,r.seq,r.callId])}
+ const content=<>{quotes.map(q=><div key={ident(q)}><small>{say(lang,'公开原话 · 消息 #','Public update · message #')}{q.seq}</small><p dir="auto" style={{whiteSpace:'pre-wrap'}}>{q.text}</p><JumpButton sessionId={turnView.index.sessionId} turn={turn.turnIndex} seq={q.seq} quote={q.text} label={say(lang,'在对话中定位','Locate in chat')} t={t} quiet/></div>)}{onEvidence?refs.map((r,i)=><button className="dsv-btn is-quiet" type="button" key={JSON.stringify([r.unitId,r.seq,r.callId])}
    onClick={()=>onEvidence(r.unitId,r.callId?{toolCallId:r.callId,evidenceToolCallIds:[r.callId]}:undefined)}>{r.callId&&r.seq?(turnView.actions?.byCall.get(r.callId)?.heading??say(lang,'调用','Call'))+' #'+r.seq:r.seq?say(lang,'查看所属步骤 · 来源 #'+r.seq,'Open action · source #'+r.seq):say(lang,'查看步骤 '+(i+1),'Open action '+(i+1))}</button>):null}</>
  return inside?<div>{content}</div>:<details className="dsv-p025-receipts"><summary>{storyModelLabel(v,lang)?say(lang,'参考资料','Source material'):say(lang,'依据','Evidence')}</summary>{content}</details>
 }

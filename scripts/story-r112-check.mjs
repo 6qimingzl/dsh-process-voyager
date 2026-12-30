@@ -127,8 +127,9 @@ turn.stats={};turn.fileEditCounts={};turn.endRecorded=true;turn.endedAt=18;turn.
 turn.finalAnswer={seq:17,present:true,turnStatus:'completed'}
 await step();now+=4000;await step()
 assert.deepEqual(calls.map(c=>c.kind),['live','live','closeout'],j.summaryError||rt.participationReason)
-assert(calls[2].rows.some(r=>r.finalReply&&r.needsReview))
-assert(calls[2].rows.some(r=>!r.needsReview))
+assert(calls[2].rows.some(r=>r.finalReply&&r.period==='current'))
+assert(calls[2].rows.some(r=>r.source==='reported'&&r.period==='earlier'))
+assert(calls.every(c=>c.rows.every(r=>!Object.hasOwn(r,'needsReview'))))
 assert(stored.readings[0].lines.some(l=>l.closeout&&l.kind==='result'),JSON.stringify(response))
 for(let i=0;i<3;i++){now+=60000;await step()}
 assert.equal(calls.length,3);assert(!host.currentTask(rt))

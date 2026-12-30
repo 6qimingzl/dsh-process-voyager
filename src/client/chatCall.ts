@@ -97,3 +97,63 @@ export async function revealChatCall(a:CallAddress,load:((seq:number)=>Promise<u
  }
  return false
 }
+
+
+// Only compare the already displayed public quote in the owning turn. A
+// virtualized or ambiguous message is not a successful jump to the turn.
+export async function revealPublicText(a:{sessionId:string;turn:number;seq:number;text:string},
+ load:((seq:number)=>Promise<unknown>)|undefined,signal:AbortSignal){
+ const normalize=(s:string)=>s.normalize('NFC').replace(/\s+/gu,'')
+ const text=normalize(a.text)
+ if(!text)return false
+ let root=conversation(a.sessionId)
+ const ready=performance.now()+900
+ while(!root&&!signal.aborted&&performance.now()<ready){
+   await new Promise(r=>window.setTimeout(r,50))
+   root=conversation(a.sessionId)
+ }
+ if(!root||signal.aborted)return false
+ const surface=root
+ const current=()=>!signal.aborted&&conversation(a.sessionId)===surface
+ const find=()=>{
+   const rows=Array.from(surface.querySelectorAll<HTMLElement>('[data-chat-node-key][data-chat-flow-kind]')).filter(row=>
+    row.closest(rootSelector)===surface&&row.dataset.chatTurn===String(a.turn)&&
+    (row.dataset.chatFlowKind==='assistant-step'||row.dataset.chatFlowKind==='user')&&
+    !row.closest('[data-chat-call-id]')&&normalize(row.textContent??'').includes(text))
+   if(rows.length!==1)return
+   let target=rows[0]
+   for(;;){
+     const children=Array.from(target.children).filter((n):n is HTMLElement=>n instanceof HTMLElement&&normalize(n.textContent??'').includes(text))
+     if(children.length!==1)break
+     target=children[0]
+   }
+   if(target.closest('[data-chat-call-id]')||target.querySelector('[data-chat-call-id]'))return
+   return target
+ }
+ if(!find()&&load){
+   try{await Promise.race([load(a.seq),new Promise(r=>window.setTimeout(r,1600))])}catch{/* mounted messages remain usable */}
+ }
+ const until=performance.now()+1200,opened=new WeakSet<HTMLElement>()
+ while(current()&&performance.now()<until){
+   const el=find()
+   if(el){
+     let folded:HTMLElement|undefined
+     for(let p:HTMLElement|null=el;p&&p!==surface;p=p.parentElement)if(p.getAttribute('hidden')==='until-found')folded=p
+     if(folded&&!opened.has(folded)){
+       opened.add(folded);folded.dispatchEvent(new Event('beforematch',{bubbles:true}))
+     }else if(!folded&&el.getClientRects().length&&!el.closest('[hidden]')){
+       el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})
+       await new Promise(r=>window.setTimeout(r,100))
+       if(current()&&el===find()&&inView(el,surface)){
+         unmark()
+         marked=el
+         el.setAttribute('data-dsv-chat-match',String(a.seq))
+         cleanup=window.setTimeout(unmark,4500)
+         return true
+       }
+     }
+   }
+   await new Promise(r=>window.setTimeout(r,60))
+ }
+ return false
+}

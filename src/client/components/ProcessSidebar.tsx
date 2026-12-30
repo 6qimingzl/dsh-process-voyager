@@ -1,3 +1,4 @@
+import {usePanelMotion} from '../useRefreshMotion.ts'
 import {completionOutcomeSummary} from '../../core/liveView.ts'
 import {BUILD_ID} from '../../core/buildIdentity.ts'
 import CollaborationLanes from './CollaborationLanes.tsx'
@@ -27,6 +28,7 @@ import { SettingsGroup, SettingsIcon, SettingsNavigator, animateSettingsSurface 
 import {presentationFactsOnly} from './taskDecisions.ts'
 import {pendingLocalSnapshot,r4CopyFactsGuard} from '../pendingLocalVisibility.ts'
 import {InterpretationControls} from './InterpretationControls.tsx'
+import {ReadingAccess} from './ReadingAccess.tsx'
 import {ReadingAIPreferences,participationLabel,supportsParticipation} from './ReadingAIPreferences.tsx'
 import {interpretationControlState,aiControlText,stoppedBudgetText} from '../interpretationControls.ts'
 import { ALL_TURNS, type TurnScope } from '../../core/turnScope.ts'
@@ -168,6 +170,7 @@ export function ProcessSidebar({ sessionId, t }: { sessionId: string; t: T }) {
   const [settingsMaxH, setSettingsMaxH] = React.useState<{height:number;bottom?:number} | null>(null)
   const scrollRef = React.useRef<HTMLDivElement | null>(null)
   const stackRef = React.useRef<HTMLDivElement | null>(null)
+  usePanelMotion(stackRef,selectedTab)
   const followRef = React.useRef(true)
   const [following, setFollowing] = React.useState(true)
   const [unseen, setUnseen] = React.useState(0)
@@ -1392,7 +1395,7 @@ export function ProcessSidebar({ sessionId, t }: { sessionId: string; t: T }) {
   const policyLabel=pendingLocal?(returnLang==='en'?'Held (unconfirmed)':'本窗已停用（待确认）'):supported?(controlView.status==='ready'?participationLabel(p.aiParticipation,returnLang):aiControlText(controlView.status,returnLang)):undefined
   const budget=data.usageReport?.budget
   const auditReason=data.participationDecision?.reason
-  const reasonCopy:Record<string,[string,string]>={'local-only':['本地整理','Local only'],'budget-stopped':['用量已受限','Usage held'],'gate-closed':['权限或状态未满足','Access or state did not qualify'],'already-covered-locally':['本地说明已覆盖','Local explanation already covers this'],'smart-routine-read':['常规读取由本地整理','Routine reads handled locally'],'smart-local-facts-sufficient':['本地事实足够','Local facts sufficient'],'smart-local-wait':['等待可由本地说明','Waiting explained locally'],'no-new-evidence':['没有新依据','No new evidence'],'unchanged-generation-evidence':['依据未改变','Evidence unchanged'],'stage-already-attempted':['此阶段已尝试','Stage already attempted'],'await-stage-boundary':['等待阶段进展','Awaiting stage progress'],'full-material-stage':['有实质阶段进展','Material stage progress'],'full-closeout':['阶段收尾','Stage closeout'],'full-route-confirmation-required':['已选 AI 主导，当前模型尚未确认，不派发','Full selected; current route unconfirmed, no dispatch'],'full-goal-change':['目标转折','Goal change'],'smart-goal-transition':['目标转折需解释','Goal transition may need explanation'],'smart-branch-gap':['分支结果有解释缺口','Branch results may need explanation'],'smart-late-failure':['迟到失败需复核','Late failure needs review'],'smart-complex-failure':['复杂失败需复核','Complex failure needs review'],'smart-public-explanation-gap':['修改后的验证结果值得说明','Review after edits']}
+  const reasonCopy:Record<string,[string,string]>={'local-only':['本地整理','Local only'],'budget-stopped':['用量已受限','Usage held'],'gate-closed':['权限或状态未满足','Access or state did not qualify'],'already-covered-locally':['本地说明已覆盖','Local explanation already covers this'],'smart-routine-read':['常规读取由本地整理','Routine reads handled locally'],'smart-local-facts-sufficient':['本地事实足够','Local facts sufficient'],'smart-local-wait':['等待可由本地说明','Waiting explained locally'],'no-new-evidence':['没有新依据','No new evidence'],'unchanged-generation-evidence':['依据未改变','Evidence unchanged'],'stage-already-attempted':['此阶段已尝试','Stage already attempted'],'await-stage-boundary':['等待阶段进展','Awaiting stage progress'],'full-material-stage':['有实质阶段进展','Material stage progress'],'full-closeout':['阶段收尾','Stage closeout'],'full-route-confirmation-required':['请先确认 AI 主导使用的模型','Full selected; current route unconfirmed, no dispatch'],'full-goal-change':['目标转折','Goal change'],'smart-goal-transition':['目标转折需解释','Goal transition may need explanation'],'smart-branch-gap':['分支结果有解释缺口','Branch results may need explanation'],'smart-late-failure':['迟到失败需复核','Late failure needs review'],'smart-complex-failure':['复杂失败需复核','Complex failure needs review'],'smart-public-explanation-gap':['修改后的验证结果值得说明','Review after edits']}
   const policyDecision=auditReason&&reasonCopy[auditReason]?.[returnLang==='en'?1:0]
   const resummaryKey=JSON.stringify([sessionId,p.summaryModel,p.aiParticipation,p.generationLength,data.journey.latestSeq])
   const budgetText=budget?.outputLimit===null?s('r4.noLimit'):budget?.outputLimit!==undefined?s('r4.budgetCurrent',{limit:budget.outputLimit,spent:budget.spent}):undefined
@@ -1541,13 +1544,16 @@ export function ProcessSidebar({ sessionId, t }: { sessionId: string; t: T }) {
           })}
         </div>
         <span className="dsv-spacer" />
-        <small className="dsv-muted" title={BUILD_ID} style={{fontSize:11,flexShrink:0}}>R1.12.2</small>
-        <button type="button" hidden={laneActive} className="dsv-btn is-quiet dsv-overview-btn"  onClick={() => setOverlay({ selectedId: fishSelected })} title={aiControlText('overview',returnLang)}>{t('tab.overview')} ↗</button>
+        <span style={{display:"inline-flex",gap:8,alignItems:"center",marginInlineStart:"auto"}}><small className="dsv-muted" title={BUILD_ID} style={{fontSize:11,flexShrink:0}}>R1.20.3</small>
+        <button type="button" hidden={laneActive} className="dsv-btn is-quiet dsv-overview-btn"  onClick={() => setOverlay({ selectedId: fishSelected })} title={aiControlText('overview',returnLang)}>{t('tab.overview')} ↗</button></span>
       </div>
       <div hidden={laneActive||(tab==='live'&&!liveHistoryOpen&&!storyReadingEnabled())} style={laneActive||(tab==='live'&&!liveHistoryOpen&&!storyReadingEnabled())?{display:'none'}:undefined} className="dsv-topline2 dsv-levels-row">
         <LevelSelector level={level} onChange={onLevel} t={t} textOnly={tab === 'fishbone'} />
       </div>
       {readbackUnverified?<div className="dsv-settings-alert" role="status" data-r5-readback-pending="">{s('r5.readbackPending')} <button type="button" className="dsv-copybtn" onClick={snap.refresh}>{t('retry')}</button></div>:null}
+      {data.cacheIssue?<div className="dsv-settings-alert" role="status">{data.cacheIssue==='read'
+        ?(returnLang==='en'?'Cannot read the local archive. The file is preserved. Check the plugin version and file access, then reload.':'本地存档读取失败，已保留原文件。请核对插件版本和文件权限后重新加载。')
+        :(returnLang==='en'?'Local changes are pending. Check disk space and write access. The next save will retry.':'本地更改尚未写入。请检查磁盘空间和写入权限，下次保存时会重试。')}</div>:null}
       {hostPrefReadonly?<div className="dsv-settings-alert" role="status" data-dsv-host-interface-warning="">{t(prefWarning?'settingsB.host':'settingsB.writer')}</div>:null}
       {snap.rendererLimited?<div className="dsv-meta-line" role="status" data-dsv-renderer-facts="">{returnLang==='en'?'Only facts are shown in this window. No new AI reading is requested.':'当前窗口暂时只显示事实，不会请求新的 AI 解读。'}</div>:null}
         {snap.error ? <div className="dsv-meta-line"><span style={{ color: 'var(--dsw-alias-state-warn-primary)' }}>{t('error.unreachablePrefix')} {snap.error}</span><button type="button" className="dsv-copybtn" onClick={snap.refresh}>{t('retry')}</button></div> : null}
@@ -1612,7 +1618,10 @@ export function ProcessSidebar({ sessionId, t }: { sessionId: string; t: T }) {
         <SettingsNavigator key={sessionId} initialPage={initialSettingsPage} backOnEscape={settingsGroupBack}>
         <SummarySettings key={sessionId} scope="session" sessionId={sessionId} snapshot={data} busy={busy||prefReadonly} patch={(value,confirmed,prepared)=>patch(value,{confirmed,prepared})} prepareConfirmation={prepareSession} refresh={snap.refresh} t={t} participationSupported={supported} localPending={pendingLocal} pendingTarget={pendingTarget} readbackUnverified={readbackUnverified}
           overrideKeys={data.preferenceScope?.overrideKeys} inherit={(key,confirmed,prepared)=>restoreScope(key,confirmed,prepared)} resetOverrides={prepared=>restoreScope(undefined,true,prepared)}
-          accessControls={<SettingsGroup name="permission" title={s('r12.permission')} value={p.factsOnly?(s('r12.sessionFacts')):p.firstRunNoticeAck?(s('r12.profileGranted')):(s('r12.notGranted'))}><section aria-label={t("gate.title")} className="dsv-settings-permission" data-dsv-gate-help=""><strong>{p.firstRunNoticeAck?(s('r12.globalGranted')):(s('r12.noBeforeGrant'))}</strong><p>{p.summaryModel&&p.summaryModel.mode!=="follow"?s("gate.scopedBody"):t("gate.body")}</p><p>{t("settingsA.firstScope")}</p><div className="dsv-settings-actions">{!p.firstRunNoticeAck?<button type="button" className="dsv-btn is-primary" disabled={busy||prefReadonly} onClick={()=>void patch({firstRunNoticeAck:true})}>{t("settingsA.ackGlobal")}</button>:null}{!p.factsOnly?<button type="button" className="dsv-btn" disabled={busy||prefReadonly||data.preferenceScope?.lockedKeys?.includes("factsOnly")} onClick={()=>void patch({factsOnly:true})}>{t("gate.facts")}</button>:p.firstRunNoticeAck?<button type="button" className="dsv-btn" disabled={busy||prefReadonly||data.preferenceScope?.lockedKeys?.includes("factsOnly")} onClick={()=>void patch({factsOnly:false})}>{s('r12.allowSession')}</button>:<p>{s("settings.factsOnlyHelp")}</p>}</div></section></SettingsGroup>}
+          accessControls={<SettingsGroup name="permission" title={s('r12.permission')} value={p.factsOnly?(s('r12.sessionFacts')):p.firstRunNoticeAck?(s('r12.profileGranted')):(s('r12.notGranted'))}>
+            <ReadingAccess p={p} lang={returnLang} busy={busy||prefReadonly} locked={!!data.preferenceScope?.lockedKeys?.includes('factsOnly')}
+              grant={()=>void patch({firstRunNoticeAck:true})} setFacts={factsOnly=>void patch({factsOnly})}/>
+          </SettingsGroup>}
           generationExtras={<><button type="button" className="dsv-btn" data-r12-resummary="" disabled={busy||pendingLocal||!!controlView.manualHold||journey.summaryInFlight} aria-describedby={controlView.manualHold?'dsv-manual-hold':undefined} onClick={()=>setResummaryConfirm(resummaryKey)}>{journey.summaryInFlight?s('footer.summarizing'):t('resummary')}</button>{resummaryConfirm===resummaryKey&&!controlView.manualHold&&!pendingLocal?<div className="dsv-settings-confirm"><p>{s('r4.manualCost')}</p><button type="button" className="dsv-btn" disabled={busy||journey.summaryInFlight} onClick={()=>{setResummaryConfirm(undefined);void onReSummary()}}>{s('r4.confirmManual')}</button><button type="button" className="dsv-btn" onClick={()=>setResummaryConfirm(undefined)}>{s('r4.cancel')}</button></div>:null}{controlView.manualHold?<p className="dsv-settings-note" id="dsv-manual-hold">{aiControlText(controlView.manualHold,returnLang)}</p>:null}</>}
           usageExtras={<>
             {!data.usageReport?<><span className="dsv-pop-scope">{s('usage.scopeSession')}</span><div className="dsv-pop-muted">{usage.callCount===0&&usage.failedCount===0?t('usage.none'):<>{s('usage.legacySummary',{calls:usage.callCount,failed:usage.failedCount>0?s('usage.legacyFailed',{n:usage.failedCount}):'',source:usage.tokenSource==='actual'?s('usage.sourceActual'):s('usage.approx'),total:totalTokens,input:usage.inputTokens,output:usage.outputTokens})}</>}</div></>:null}

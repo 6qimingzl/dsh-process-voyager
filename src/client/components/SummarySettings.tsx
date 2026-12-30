@@ -6,7 +6,7 @@ import {accessDecision,hostReportWithoutScope} from './taskDecisions.ts'
 import { copyText } from '../runtime.ts'
 import { SettingsGroup, SettingsIcon, SettingsNotice, SettingsSafetyLink, useSettingsNavigation } from './SettingsGroup.tsx'
 import { UsageDetails } from './UsageDetails.tsx'
-import {ReadingAIPreferences,supportsParticipation,ConfirmationReceipt} from './ReadingAIPreferences.tsx'
+import {ReadingAIPreferences,participationLabel,supportsParticipation,ConfirmationReceipt} from './ReadingAIPreferences.tsx'
 import type { T } from './parts.tsx'
 import { settingsLang, settingsText, summaryModelLabel, localizeHostMessage, type SettingsStringKey } from './settingsStrings.ts'
 import {
@@ -246,6 +246,8 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
   const generating=[hold,pending>0?s(pending===1?'gen.pendingOne':'gen.pending',{n:pending}):!hold?s('gen.none'):''].filter(Boolean).join(' · ')
   const shortAvailability=!actual?s('short.unverified'):actual.state==='protocol-pass'?s('short.protocolPass'):actual.state==='quality-pass'?s('short.qualityPass'):actual.state==='quality-required'?s('short.qualityRequired'):actual.state==='quality-failed'?s('short.qualityFailed'):actual.state==='protocol-failed'?s('short.protocolFailed'):actual.ok?s('short.connectionOk'):s('short.unverified')
   const providerOptions=Array.from(new Set([...(catalog?.providers??[]),...(catalog?.models??[]).map(m=>m.provider)]))
+  const destination=actual?.destination
+  const showDestination=destination&&destination!=='DSH:'+actual?.provider
   const savedOutlet=actual?.provider&&actual?.model?actual.provider+' / '+actual.model:actual?.model?actual.model:s('outlet.unverified')
   const selectedMode = summaryModeOf(p)
   const narrative = narrativeFromModelStatus(actual)
@@ -287,11 +289,14 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
     <section ref={savedSummary} tabIndex={-1} className="dsv-brief dsv-decision-summary" data-dsv-model-overview="" aria-label={t('settingsA.overview')}>
       {isProfile?<><div className="dsv-brief-line"><span>{s('r121.savedReceiver')}{s('punct.colon')}</span><strong data-dsv-saved-model="">{summaryModelLabel(persistedModel,lang)}</strong></div><div className="dsv-brief-secondary">{s('overview.profileNote')}</div></>:<>
         <div className="dsv-decision-title" data-r12-access-decision={access.code}>{access.text}</div>
-        <div className="dsv-brief-line" data-dsv-actual-model=""><span>{s('overview.receiverPrefix')}</span><strong>{savedOutlet}{actual?.destination?' · '+actual.destination:''}</strong></div>
-        <div className="dsv-brief-secondary" data-dsv-actual-facts="" data-dsv-narrative-source={narration.source}>
+        <div className="dsv-brief-line" data-dsv-actual-model=""><span>{s('overview.receiverPrefix')}</span><strong>{savedOutlet}{showDestination?' · '+destination:''}</strong></div>
+        <details className="dsv-inline-details" open={reportedOnly||undefined}>
+         <summary>{lang==='en'?'How summaries are processed':'查看模型处理方式'}</summary>
+         <div className="dsv-brief-secondary" data-dsv-actual-facts="" data-dsv-narrative-source={narration.source}>
           <span data-dsv-effective-mode={narration.effective} data-dsv-effective-source={narration.source} data-dsv-auto-reason={narration.autoReason??''} data-dsv-level={narration.level??''}><b data-dsv-effective-mode-text="" data-r12-route-proof={reportedOnly?"reported-not-attested":"not-in-conflict"}>{reportedOnly?(s('r12.routeShort')):briefMode}</b></span>
           {pending>0&&access.code!=='active'?<span> · {generating}</span>:null}
         </div>
+        </details>
         {(['factsOnly','paused'] as const).map(key=>locked(key)?<small key={key} className="dsv-settings-locked" data-r121-profile-lock={key}>{s(key==='factsOnly'?'r121.sessionLockFacts':'r121.sessionLockPause')}</small>:null)}
       </>}
     </section>
@@ -314,7 +319,8 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
     </div>)}
     {!isProfile&&guard&&(guard.near||guard.stopped)?<div className="dsv-brief-warning" role="status" data-dsv-budget-overview="">{s(guard.stopped?'usage.stopped':'overview.near')} · {s('overview.used',{spent:guard.spent.toLocaleString(),remaining:Math.max(0,(guard.outputLimit??0)-guard.spent).toLocaleString()})} {nav?<button type="button" className="dsv-source-action" data-dsv-quick-section="usage" onClick={e=>nav.open('usage',e.currentTarget)}>{s('brief.budget')}</button>:null}</div>:null}
     <h3 className="dsv-setting-tier" data-r12-setting-tier="everyday">{s('r12.everyday')}</h3>
-    <SettingsGroup name="reading" title={s('r121.reading')} value={s('r121.readingTag')}>
+    <SettingsGroup name="reading" title={s('r121.reading')} value={supported?participationLabel(p.aiParticipation,lang):s('r121.readingTag')}>
+      {!isProfile&&nav&&!p.firstRunNoticeAck?<button type="button" className="dsv-source-action" onClick={()=>nav.open('permission')}>{lang==='en'?'AI is off · Review access':'AI 尚未授权 · 查看授权说明'}</button>:null}
       <p className="dsv-setting-intro">{s('r121.viewNote')}</p>
       <ReadingAIPreferences preferences={p} lang={lang} supported={supported} busy={busy||loading} scope={scope} bothDensities locked={snapshot.preferenceScope?.lockedKeys} overrides={overrideKeys} inherit={inherit} onChange={(value,confirmed,prepared)=>void patch(value,confirmed,prepared)} prepare={prepareConfirmation} localPending={localPending} pendingTarget={pendingTarget} readbackUnverified={readbackUnverified} draft={isProfile} canRememberRoute={snapshot.canRememberRoute} requiresRouteConfirmation={snapshot.participationDecision?.reason==='full-route-confirmation-required'} route={actual?.model} budget={guard?.outputLimit===null?(s('r4.noLimit')):guard?.outputLimit!==undefined?String(guard.outputLimit)+' token':undefined}/>
       {!supported&&(['liveSummaryLevel','fishboneSummaryLevel'] as const).map((k,i)=><label key={k} className="dsv-settings-field" data-r121-reading-field={k}>
@@ -322,11 +328,11 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
         <select className="dsv-select" aria-label={s(i===0?'r121.live':'r121.path')} value={p[k]} disabled={busy||loading||locked(k)} onChange={e=>void patch({[k]:e.target.value as typeof levels[number]})}>
           {levels.map(lv=><option key={lv} value={lv}>{levelTitle(lv)}</option>)}
         </select></label>)}
-      <div className="dsv-f5-method"><strong>{s('f5.methodTitle')}</strong>
-      <p>{s('f5.lengthHelp')}</p></div>
       {!supported?<><label className="dsv-settings-field"><span className="dsv-setting-field-head"><span>{s('gen.lengthLabel')}</span>{fieldSource('generationLength')}</span><select className="dsv-select" aria-label={s('gen.lengthLabel')} value={p.generationLength??'balanced'} disabled={busy||loading} onChange={e=>void patch({generationLength:e.target.value as PluginPreferences['generationLength']})}>
         <option value="concise">{s('gen.lengthConcise')}</option><option value="balanced">{s('gen.lengthBalanced')}</option><option value="detailed">{s('gen.lengthDetailed')}</option></select></label>
       <p className="dsv-settings-note">{s('gen.lengthNote')}</p></>:null}
+      <details className="dsv-inline-details dsv-processing" data-dsv-processing="">
+       <summary>{lang==='en'?'Processing & refresh':'模型处理与刷新'} · {s(SUMMARY_MODE_LABEL_KEYS[selectedMode])} · {s('gen.seconds',{n:p.refreshIntervalSec})}</summary>
       <fieldset className="dsv-mode-group" data-dsv-summary-mode-group="">
         <legend>{s('mode.label')} {fieldSource('summaryMode')}</legend>
         <div className="dsv-mode-options">
@@ -346,6 +352,7 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
       <label className="dsv-settings-field"><span className="dsv-setting-field-head"><span>{s('gen.refreshLabel')}</span>{fieldSource('refreshIntervalSec')}</span><select aria-label={s('gen.refreshLabel')} className="dsv-select" value={p.refreshIntervalSec} disabled={busy||loading} onChange={e=>void patch({refreshIntervalSec:Number(e.target.value) as PluginPreferences['refreshIntervalSec']})}>
         {[10,20,30,60].map(n=><option key={n} value={n}>{s('gen.seconds',{n})}</option>)}</select></label>
 
+      </details>
       {generationExtras}
     </SettingsGroup>
     {accessControls}
@@ -356,7 +363,7 @@ export function SummarySettings({ scope='session',sessionId,snapshot,busy,patch,
         <select ref={modelSourceField} className="dsv-select" aria-label={s('field.summaryModel')} value={draft.mode} disabled={busy||loading} onChange={e=>changeMode(e.target.value as SummaryModelSelection['mode'])}>
           <option value="follow">{s('mode.follow')}</option><option value="configured">{s('mode.configured')}</option><option value="local">{s('mode.local')}</option>
         </select></label>
-      {!isProfile?<p className="dsv-settings-note" data-dsv-saved-model="">{s('overview.receiverPrefix')}{savedOutlet}{actual?.destination?' · '+actual.destination:''}</p>:null}
+      {!isProfile?<p className="dsv-settings-note" data-dsv-saved-model="">{s('overview.receiverPrefix')}{savedOutlet}{showDestination?' · '+destination:''}</p>:null}
       <button type="button" ref={importCta} className="dsv-btn" data-dsv-import-dsh="" disabled={busy||loading||sessionProbeBlocked} onClick={()=>importCatalog(true)}><SettingsIcon name="import"/> {t('settingsA.import')}</button>
 
       {draft.mode==='configured'?<>

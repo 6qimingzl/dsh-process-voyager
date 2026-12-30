@@ -256,7 +256,7 @@ export function phaseOutcome(r:MapReading|undefined,l:MapLang):string{
   const confirmed=rows.filter(r=>r.state==='recorded'&&r.outcome.certainty==='confirmed').length
   const recorded=rows.length-failed-waiting-confirmed
   return [failed?say(l,'报错 '+failed,'Errors: '+failed):'',waiting?say(l,'等待返回 '+waiting,'Awaiting: '+waiting):'',
-    confirmed?say(l,'已确认回执 '+confirmed,'Confirmed receipts: '+confirmed):'',recorded?say(l,'返回记录 '+recorded,'Returned records: '+recorded):''].filter(Boolean).join(' · ')
+    confirmed?say(l,'已确认结果 '+confirmed,'Confirmed receipts: '+confirmed):'',recorded?say(l,'返回记录 '+recorded,'Returned records: '+recorded):''].filter(Boolean).join(' · ')
  }
  if(r.branches?.[l])return r.branches[l]!
  const m=r.primary
@@ -435,6 +435,6 @@ export function ReadingDetail({reading,snapshot,lang,grant,onEvidence,recordsOnl
  return <div key={m.unitId} className="dsv-meaning-member">{!recordsOnly?<dl>{one(m.action,say(lang,'做了什么','Action'))}{one(m.purpose,say(lang,'当时的用意','Publicly stated purpose'))}{!reading.testPair&&one(m.outcome,m.outcome?.certainty==='pending'?say(lang,'尚待确认','Not yet confirmed'):say(lang,'记录到的结果','Recorded outcome'))}{one(m.reported,say(lang,'当时的说明','As reported'))}</dl>:null}
   {reading.testPair?.unitId===m.unitId?<ol data-map-test-attempts="" aria-label={say(lang,'两次测试的公开记录','Public records of both test attempts')}>{reading.testPair.attempts.map((a,i)=><li key={a.callId} data-attempt-call={a.callId}>
    <strong>{i===0?say(lang,'第一次测试','First test'):reading.testPair?.linkedRetry?say(lang,'重试','Retry'):say(lang,'后一次测试','Later test')}</strong>{lang==='en'?': ':'：'}{attemptText(a,lang)}
-   <details className="dsv-meaning-proof" data-attempt-receipt=""><summary>{say(lang,'核对本次回执','Check this attempt’s receipt')}</summary><span>{a.status==='pending'?say(lang,'尚无返回记录','No return recorded'):say(lang,'已收到本次工具返回','This call returned')}{a.exitCode!==undefined?say(lang,' · 退出码 ',' · Exit code ')+a.exitCode:''}</span></details>
+   <details className="dsv-meaning-proof" data-attempt-receipt=""><summary>{say(lang,'核对本次操作结果','Check this attempt’s receipt')}</summary><span>{a.status==='pending'?say(lang,'尚无返回记录','No return recorded'):say(lang,'已收到本次工具返回','This call returned')}{a.exitCode!==undefined?say(lang,' · 退出码 ',' · Exit code ')+a.exitCode:''}</span></details>
    {a.hasCommand?<CommandDisclosure scope={{sessionId:jr.sessionId,turnId:tr.turnId,unitId:m.unitId,callId:a.callId,seq:a.seq}} lang={lang} grant={grant}/>:null}</li>)}</ol>:commands.map(x=><div key={x.toolCallId} className="dsv-story-command"><span dir="auto">{x.commandLabel||x.actionLabelZh} · #{x.seq}</span><CommandDisclosure scope={{sessionId:jr.sessionId,turnId:tr.turnId,unitId:m.unitId,callId:x.toolCallId,seq:x.seq}} lang={lang} grant={grant}/></div>)}</div>})}</details>
 }

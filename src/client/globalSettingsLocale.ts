@@ -1,20 +1,20 @@
 export const GLOBAL_ZH:Record<string,string>={
- "settingsB.legacyPreserved":"旧缓存已原样保留；因无法核实所属配置档，本配置档不会自动读取或清理它。",
- "settingsB.unavailable":"宿主接口未就绪",
- "settingsB.host":"当前运行的宿主未加载此接口，或与插件界面版本不一致。仅显示事实，未自动生成或写入设置。请先保存手头任务，再正常完全退出并重开 DSH。",
- "settingsB.writer":"另一宿主正在管理此配置档。这里可读取，请在持有配置的宿主中保存修改。",
+ "settingsB.legacyPreserved":"旧缓存已原样保留；因无法核实所属配置，本配置不会自动读取或清理它。",
+ "settingsB.unavailable":"DSH 尚未就绪",
+ "settingsB.host":"DSH 暂时无法连接插件服务，只能查看操作。请保存任务后完全退出并重开 DSH。",
+ "settingsB.writer":"另一 DSH 窗口正在管理此配置，请在那边修改设置。",
  "settingsB.changed":"已保存的设置发生变化，或尚未核实原值。本次未覆盖，请重新核对后再选择。",
  "settingsB.review":"已保留本地修改并对齐最新保存值。请核对；尚未重新提交。",
  "settingsB.stored":"当前已存",
  "settingsB.mine":"我的草稿",
  "settingsB.keep":"保留草稿，重新核对",
- "settingsB.use":"采用最新已存值",
+ "settingsB.use":"使用已保存的设置",
  "settingsB.follow":"使用对话模型",
  "settingsB.on":"开启",
  "settingsB.off":"关闭",
  "settingsB.default":"默认值",
- "settingsB.field.summaryModel":"概括接收端",
- "settingsB.field.summaryMode":"概括方式",
+ "settingsB.field.summaryModel":"概括模型",
+ "settingsB.field.summaryMode":"模型处理方式",
  "settingsB.field.generationLength":"生成篇幅",
  "settingsB.field.childSummaryMode":"协作助手概括",
  "settingsB.field.refreshIntervalSec":"刷新间隔",
@@ -30,11 +30,11 @@ export const GLOBAL_ZH:Record<string,string>={
  "settingsB.value.full":"完整解读",
  "settingsB.value.light":"轻量解读",
  "settingsB.value.on-open":"打开时",
- "settingsB.value.extreme":"极高",
- "settingsB.value.high":"高",
- "settingsB.value.medium":"中",
- "settingsB.value.low":"低",
- 'global.nav':'过程领航员','global.title':'过程领航员 · 默认设置','global.subtitle':'这里的设置用于当前配置下的新对话和沿用默认值的对话。要只改一个对话，请打开该对话的「过程 → 设置」。DSH 的对话模型保持不变。','global.close':'返回','global.loading':'正在读取当前配置档的默认设置…','global.denied':'没有当前配置档的所有者权限，无法读取或更改默认设置。','global.unavailable':'无法核对当前配置档的默认值。没有加载其他配置档或猜测默认值。','global.retry':'重新读取保存值','global.conflict':'默认值已在别处更改或授权已变化。没有覆盖新值，请重新读取核对。','global.unknown':'保存结果尚未核实。请先重新读取，不要重复提交。','global.saveFail':'未能保存默认值。请重新读取后再试。','global.readback':'已从当前配置档读回默认设置。','global.notWrite':'没有新设置要保存。','global.localChanges':'有未保存的全局草稿。选模型、调篇幅或切换开关都还没有写入。','global.saved':'已保存并读回。未运行概括，也未改 DSH 主模型。','global.apply':'保存为默认设置','global.undo':'撤销未保存更改','global.readOnly':'打开本页只读取设置。手动查目录或测连通性不等于生成；本页没有试生成、根任务预算或缓存清理操作。','global.safety':'使用与授权','global.noticeTitle':'首次启用 AI 解读前','global.notice':'只有在会话中满足启用条件时，插件才会独立调用该概括接收端，可能消耗用量。仅发送脱敏的目标、已提交且可见的进展、上轮摘要及选定的工具事实；不会发送隐藏推理或凭据。自动子任务模式只提交经核实直属子任务的匿名事实。','global.ackLabel':'我了解上述独立调用和数据范围','global.ack':'确认此配置档的首次使用告知','global.ackDone':'此配置档已确认首次使用告知。确认并不代表当前正在生成。','global.ackSaved':'首次使用告知已明确确认并读回；本页没有发出模型请求。','global.mode':'默认解读状态','global.facts':'仅显示事实，不生成 AI 解读','global.paused':'默认暂停 AI 解读','global.guard':'开启 AI 或取消暂停可能让后续符合条件的会话独立调用概括模型；现有会话覆盖和每个根任务的预算保护保持不变。','global.display':'显示与本地保留','global.liveLevel':'实况显示详细度','global.fishLevel':'流程图显示详细度','global.cache':'插件缓存保留方式','global.cache.follow_session':'使用对话模型','global.cache.ttl_count':'按期限和数量保留','global.cache.memory_only':'只保留在内存','global.cacheNote':'这是插件保留策略，不是清理命令；不会在本页删除历史记录。','global.last':'在这里调整的是当前配置档的默认设置，不是某个会话的专属设置。','global.busy':'正在核对保存值…'
+ "settingsB.value.extreme":"简洁",
+ "settingsB.value.high":"简洁",
+ "settingsB.value.medium":"标准",
+ "settingsB.value.low":"详细",
+ 'global.nav':'过程领航员','global.title':'过程领航员 · 默认设置','global.subtitle':'这里的设置用于当前配置下的新对话和沿用默认值的对话。要只改一个对话，请打开该对话的「过程 → 设置」。DSH 的对话模型保持不变。','global.close':'返回','global.loading':'正在读取当前配置的默认设置…','global.denied':'没有当前配置的所有者权限，无法读取或更改默认设置。','global.unavailable':'无法核对当前配置的默认值。请重新加载。','global.retry':'重新读取保存值','global.conflict':'默认值已在别处更改或授权已变化。没有覆盖新值，请重新读取核对。','global.unknown':'保存结果尚未核实。请先重新读取，不要重复提交。','global.saveFail':'未能保存默认值。请重新读取后再试。','global.readback':'已从当前配置读回默认设置。','global.notWrite':'没有新设置要保存。','global.localChanges':'有未保存的全局草稿。选模型、调篇幅或切换开关都还没有写入。','global.saved':'设置已保存。DSH 对话模型保持不变。','global.apply':'保存为默认设置','global.undo':'撤销未保存更改','global.readOnly':'打开此页不会生成概括。要试用模型、设置任务预算或清理缓存，请打开对话中的「过程 → 设置」。','global.safety':'使用与授权','global.noticeTitle':'首次启用 AI 解读前','global.notice':'授权后，符合条件的对话可单独调用概括模型，可能产生费用。发送内容包括脱敏的目标、公开进展、上次概括和相关操作，不含隐藏推理或密钥。自动概括子任务时，仅发送已核实的直属子任务的匿名记录。','global.ackLabel':'我了解上述独立调用和数据范围','global.ack':'允许当前配置使用 AI 概括','global.ackDone':'当前配置已允许 AI 概括。实际调用取决于每个对话的设置。','global.ackSaved':'授权已保存。本页未调用模型。','global.mode':'默认解读状态','global.facts':'仅显示事实，不生成 AI 解读','global.paused':'默认暂停 AI 解读','global.guard':'启用或恢复 AI 后，符合条件的对话可能产生费用。每个对话的单独设置和主任务预算仍然有效。','global.display':'显示与本地保留','global.liveLevel':'实况显示详细度','global.fishLevel':'流程图显示详细度','global.cache':'插件缓存保留方式','global.cache.follow_session':'跟随对话保存','global.cache.ttl_count':'按期限和数量保留','global.cache.memory_only':'只保留在内存','global.cacheNote':'这是插件保留策略，不是清理命令；不会在本页删除历史记录。','global.last':'在这里调整的是当前配置的默认设置，不是某个会话的专属设置。','global.busy':'正在核对保存值…'
 }
 export const GLOBAL_EN:Record<string,string>={
  "settingsB.legacyPreserved":"Legacy cache files have been left untouched. This profile will not read or clear files whose original profile cannot be verified.",
@@ -69,8 +69,8 @@ export const GLOBAL_EN:Record<string,string>={
  "settingsB.value.light":"Light interpretation",
  "settingsB.value.on-open":"On open",
  "settingsB.value.extreme":"Extreme",
- "settingsB.value.high":"High",
- "settingsB.value.medium":"Medium",
- "settingsB.value.low":"Low",
- 'global.nav':'Process Voyager','global.title':'Process Voyager · Profile defaults','global.subtitle':'Settings that are not overridden in a conversation inherit these profile defaults. The DSH main model, other profiles and explicit conversation overrides are unchanged.','global.close':'Back','global.loading':'Reading defaults for this profile…','global.denied':'This account is not authorized to read or edit this profile’s defaults.','global.unavailable':'Could not verify this profile’s settings. No defaults were guessed or loaded from another profile.','global.retry':'Read saved settings again','global.conflict':'Stored values or authorization have changed. No newer values were overwritten. Read them again before continuing.','global.unknown':'The save has not been verified. Read the stored values before resubmitting.','global.saveFail':'The save failed. Read the stored settings before trying again.','global.readback':'Defaults read back from this profile.','global.notWrite':'There are no changes to save.','global.localChanges':'Unsaved profile draft. Picking a model, length or option has not modified stored defaults.','global.saved':'Saved and read back. No summary was generated and the DSH main model was not changed.','global.apply':'Save as profile defaults','global.undo':'Discard unsaved changes','global.readOnly':'Opening this page reads settings only. A manual catalog or connectivity check is not generation. This page does not run a sample, edit task budgets, or clear caches.','global.safety':'Usage and consent','global.noticeTitle':'Before enabling AI summaries','global.notice':'An eligible conversation may make a separate request to the chosen summarizer and consume usage. Only redacted goals, committed visible progress, the preceding summary and selected tool facts are sent. Hidden reasoning and credentials are not sent. Automatic child selection uses only anonymous facts from verified direct children.','global.ackLabel':'I understand these separate requests and the data sent','global.ack':'Acknowledge the notice for this profile','global.ackDone':'This profile has acknowledged the notice. No generation is implied.','global.ackSaved':'Acknowledgement saved and read back. No model request was made by this page.','global.mode':'Default summary activity','global.facts':'Show facts only; do not generate AI summaries','global.paused':'Pause AI summaries by default','global.guard':'Enabling or unpausing AI may allow future eligible conversations to request summaries. Existing overrides and root-task budget protections still apply.','global.display':'Display and local retention','global.liveLevel':'Live view detail','global.fishLevel':'Fishbone view detail','global.cache':'Plugin cache retention','global.cache.follow_session':'Follow the conversation','global.cache.ttl_count':'Limit by age and count','global.cache.memory_only':'Memory only','global.cacheNote':'This is a storage policy, not a clear operation. This page does not remove history.','global.last':'These are profile defaults, not settings for one conversation.','global.busy':'Verifying stored settings…'
+ "settingsB.value.high":"Concise",
+ "settingsB.value.medium":"Standard",
+ "settingsB.value.low":"Detailed",
+ 'global.nav':'Process Voyager','global.title':'Process Voyager · Profile defaults','global.subtitle':'Settings that are not overridden in a conversation inherit these profile defaults. The DSH main model, other profiles and explicit conversation overrides are unchanged.','global.close':'Back','global.loading':'Reading defaults for this profile…','global.denied':'This account is not authorized to read or edit this profile’s defaults.','global.unavailable':'Could not verify this profile’s settings. No defaults were guessed or loaded from another profile.','global.retry':'Read saved settings again','global.conflict':'Stored values or authorization have changed. No newer values were overwritten. Read them again before continuing.','global.unknown':'The save has not been verified. Read the stored values before resubmitting.','global.saveFail':'The save failed. Read the stored settings before trying again.','global.readback':'Defaults read back from this profile.','global.notWrite':'There are no changes to save.','global.localChanges':'Unsaved profile draft. Picking a model, length or option has not modified stored defaults.','global.saved':'Saved and read back. No summary was generated and the DSH main model was not changed.','global.apply':'Save as profile defaults','global.undo':'Discard unsaved changes','global.readOnly':'Opening this page reads settings only. A manual catalog or connectivity check is not generation. This page does not run a sample, edit task budgets, or clear caches.','global.safety':'Usage and consent','global.noticeTitle':'Before enabling AI summaries','global.notice':'An eligible conversation may make a separate request to the chosen summarizer and consume usage. Only redacted goals, committed visible progress, the preceding summary and selected tool facts are sent. Hidden reasoning and credentials are not sent. Automatic child selection uses only anonymous facts from verified direct children.','global.ackLabel':'I understand these separate requests and the data sent','global.ack':'Acknowledge the notice for this profile','global.ackDone':'This profile has acknowledged the notice. No generation is implied.','global.ackSaved':'Acknowledgement saved and read back. No model request was made by this page.','global.mode':'Default summary activity','global.facts':'Show facts only; do not generate AI summaries','global.paused':'Pause AI summaries by default','global.guard':'Enabling or unpausing AI may allow future eligible conversations to request summaries. Existing overrides and root-task budget protections still apply.','global.display':'Display and local retention','global.liveLevel':'Live view detail','global.fishLevel':'Flowchart detail','global.cache':'Plugin cache retention','global.cache.follow_session':'Follow the conversation','global.cache.ttl_count':'Limit by age and count','global.cache.memory_only':'Memory only','global.cacheNote':'This is a storage policy, not a clear operation. This page does not remove history.','global.last':'These are profile defaults, not settings for one conversation.','global.busy':'Verifying stored settings…'
 }

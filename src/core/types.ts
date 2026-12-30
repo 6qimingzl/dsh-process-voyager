@@ -88,6 +88,7 @@ export type TerminalReceiptKind = 'exit-code' | 'persistent-exit' | 'signal' | '
  * never raw output, a full command or environment data.
  */
 export interface ToolCommandReceipt {
+  conflictingExit?:boolean
   terminal: TerminalReceiptKind
   terminalMarker: boolean
   /** A tool/protocol truncation marker, not the model or a shortened UI display. */
@@ -734,6 +735,7 @@ export interface SnapshotResponse {
   retainedReadings?:{turnId:string;lines:import('./story/reading.ts').StoryLine[]}[]
   reviewedStoryDelivery?:import('./story/authorDelivery.ts').ReviewedStoryDelivery
   /** Hint only, never a credential. */
+  cacheIssue?:'read'|'write'
   competingPanel?: true
   /** Owner-only canonical route verified against the current host decision. */
   summaryProvenanceDestination?:string

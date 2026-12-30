@@ -7,16 +7,18 @@ import {indexBriefEvidence,targetBriefRef,type BriefEvidenceIndex,type BriefEvid
 export function recapEvidenceResolver(journey:SessionJourney){
  // Host evidence is addressed by unitId within a session, not by turn. A
  // duplicate unit ID elsewhere in the same authorized journey must fail closed.
- let owners:Map<string,number>|undefined
+ const owners=new Map<string,SessionJourney['turns'][number]|null>()
+ for(const t of journey.turns)for(const u of t.units)
+   owners.set(u.unitId,owners.has(u.unitId)?null:t)
  const turns=new Map<string,BriefEvidenceIndex|null>()
- return (ref?:BriefRef,call?:string):BriefEvidenceHit|null=>{
+ const resolve=(ref?:BriefRef,call?:string):BriefEvidenceHit|null=>{
   if(!ref||!ref.turnId||call&&(!ref.callIds||ref.callIds.length!==1||ref.callIds[0]!==call))return null
   if(!ref.unitId)return null
-  if(!owners){owners=new Map();for(const t of journey.turns)for(const u of t.units)owners.set(u.unitId,(owners.get(u.unitId)??0)+1)}
-  if(owners.get(ref.unitId)!==1)return null
+  if(owners.get(ref.unitId)?.turnId!==ref.turnId)return null
   if(!turns.has(ref.turnId))turns.set(ref.turnId,indexBriefEvidence(journey,ref.turnId))
   const index=turns.get(ref.turnId)??null,hit=targetBriefRef(index,ref)
   if(!hit||ref.coordinationNoticeSeq===undefined&&ref.eventSeq!==undefined&&(ref.callIds?.length!==1||index?.calls.get(ref.callIds[0])?.[0]?.tool.resultSeq!==ref.eventSeq))return null
   return hit
  }
+ return Object.assign(resolve,{owner:(id:string)=>owners.get(id)})
 }

@@ -1,4 +1,4 @@
-import {clearChatMatch,revealChatCall} from './chatCall.ts'
+import {clearChatMatch,revealChatCall,revealPublicText} from './chatCall.ts'
 /** Imperative glue for the few host operations that have no declarative hook. */
 
 export const PROCESS_KIND = 'dsh-process-voyager'
@@ -218,7 +218,7 @@ function loadOlderButton(root: ParentNode): HTMLButtonElement | null {
  * built-in trajectory table keep their original navigation semantics.
  */
 let activeJump:AbortController|undefined
-export async function jumpToTarget(sessionId: string, target: { turn?: number; step?: number; seq?: number; callId?:string },owner?:AbortSignal): Promise<boolean> {
+export async function jumpToTarget(sessionId: string, target: { turn?: number; step?: number; seq?: number; callId?:string;quote?:string },owner?:AbortSignal): Promise<boolean> {
   activeJump?.abort()
   clearChatMatch()
   const controller=activeJump=new AbortController()
@@ -238,6 +238,11 @@ export async function jumpToTarget(sessionId: string, target: { turn?: number; s
   try {
     const sessions = clientCtx?.get?.('sessions')
     const session = sessions?.binding?.(sessionId)?.session
+    if(target.quote!==undefined){
+      if(!target.seq)return false
+      return await revealPublicText({sessionId,turn,seq:target.seq,text:target.quote},
+        session?.loadThrough?seq=>session.loadThrough(seq):undefined,controller.signal)
+    }
     if(target.callId!==undefined){
       if(!target.seq)return false
       return await revealChatCall({sessionId,turn,callId:target.callId,seq:target.seq},
@@ -249,7 +254,7 @@ export async function jumpToTarget(sessionId: string, target: { turn?: number; s
         ?? document.querySelector<HTMLElement>('[data-conversation-content], main'),
       1200,
     )
-    if (!content) { lastJumpInfo = '聊天区尚未挂载'; return false }
+    if (!content) { lastJumpInfo = '聊天内容仍在加载，请稍后再试'; return false }
 
     const trajectory = content.querySelector<HTMLElement>('[data-trajectory-scroll]')
     if (trajectory) {
@@ -279,7 +284,7 @@ export async function jumpToTarget(sessionId: string, target: { turn?: number; s
         }
       }
       if (hit) { hit.scrollIntoView({ block: 'center' }); hit.click(); await sleep(80); return true }
-      lastJumpInfo = `轨迹页未找到轮次 ${turn}`
+      lastJumpInfo = `记录中未找到第 ${turn} 轮`
       return false
     }
 

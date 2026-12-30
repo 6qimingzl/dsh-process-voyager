@@ -58,6 +58,10 @@ export function useSnapshot(sessionId: string | undefined, panelOpen: boolean, i
     const poll = async (intent=false) => {
       if (cancelled) return
       const read = new AbortController()
+      // Do not allow a stalled capabilities or snapshot GET to own the
+      // polling loop forever. The display lease still expires independently.
+      const started=performance.now()
+      const timeout=setTimeout(()=>read.abort(),5000)
       controller = read
       intentInFlight=intent
       try {
@@ -70,7 +74,7 @@ export function useSnapshot(sessionId: string | undefined, panelOpen: boolean, i
         competition=data.competingPanel===true
         setState({ data, error: null, loading: false, receivedAt: Date.now(), confirmedRefresh:nonce })
       } catch (e) {
-        if (cancelled||controller!==read||read.signal.aborted) return
+        if (cancelled||controller!==read) return
         read.abort();display.current?.abort();display.current=undefined
         for(const pending of reads.current.values())pending.abort()
         reads.current.clear()
@@ -92,12 +96,17 @@ export function useSnapshot(sessionId: string | undefined, panelOpen: boolean, i
         }
         else if(err?.code==='history-unavailable')setState({data:null,error:settingsLang()==='en'?'History is temporarily unavailable. Retrying…':'暂时读不到历史记录，正在重试…',loading:false,receivedAt:0})
         else setState((prev) => ({ ...prev, error: message, loading: prev.data === null }))
+      } finally {
+        clearTimeout(timeout)
       }
       if (cancelled||controller!==read) return
       controller=undefined
       intentInFlight=false
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-      timer = setTimeout(poll, hidden ? Math.max(intervalMs, 5000) : intervalMs)
+      // Schedule from request start. Response time should not be added to
+      // the renewal interval of an already running display lease.
+      const cadence=hidden?Math.max(intervalMs,5000):intervalMs
+      timer=setTimeout(poll,Math.max(0,cadence-(performance.now()-started)))
     }
     // An actual interaction can supersede this window's pending ordinary GET.
     // Never queue a gesture, interrupt an intent read, or replay a user action.

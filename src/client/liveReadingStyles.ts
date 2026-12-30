@@ -234,4 +234,20 @@ export const LIVE_READER_CSS = `
 .dsv-reader .dsv-reader-current .dsv-task-current{font-size:13px;line-height:1.65;font-weight:500}
 .dsv-reader .dsv-brief-turn-select select option{background-color:Canvas;color:CanvasText}
 
+
+.dsv-live-overview [data-summary-part="check"]{margin-block-start:9px}
+.dsv-live-overview [data-summary-part="check"] .dsv-task-eyebrow{color:var(--dsv-fg2);font-weight:600}
+.dsv-live-overview:has(.dsv-live-focus) .dsv-live-goal-source:not([open]){margin-block-end:0}
+.dsv-live-focus{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:12px 0 5px;color:var(--dsv-fg)}
+.dsv-live-focus strong{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.dsv-live-focus button{flex:none;font-size:12px}
+.dsv-live-stages{margin:10px 0 2px;border-top:1px solid var(--dsv-border);color:var(--dsv-fg2);font-size:12px}
+.dsv-live-stages summary{padding:9px 0 4px;cursor:pointer}
+.dsv-live-stages ol{margin:4px 0;padding-inline-start:24px;list-style:decimal-leading-zero;max-height:32vh;overflow:auto;overscroll-behavior:contain}
+.dsv-live-stages li::marker{font-variant-numeric:tabular-nums}
+.dsv-live-stages button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:start;color:var(--dsv-fg2);width:100%;background:transparent;border:0;cursor:pointer;border-radius:6px;padding:7px;line-height:1.55;overflow-wrap:anywhere}
+.dsv-live-stages button:hover,.dsv-live-stages button[aria-current]{background:color-mix(in srgb,var(--dsv-accent) 10%,transparent);color:var(--dsv-fg)}
+.dsv-live-stages button[aria-current]{font-weight:600}
+.dsv-live-stages button:focus-visible,.dsv-live-focus button:focus-visible{outline:2px solid var(--dsv-accent);outline-offset:-2px}
+@media(prefers-reduced-motion:no-preference){.dsv-live-stages button,.dsv-live-focus button{transition:background-color .14s,color .14s}}
 `

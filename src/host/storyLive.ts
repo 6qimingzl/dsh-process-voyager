@@ -46,14 +46,29 @@ function composedFrom(text:string,notes:readonly {text:string}[]):boolean {
 // proposition exactly; a novel idiom, synonym or reorganized story is not a
 // reason to fail. This catches a changed number/explicit negator/role order.
 // It cannot determine arbitrary entailment; some false proposals can survive.
-const strongNeg=/^(?:未|没有|不曾|并未|并不)\s*|\b(?:not|never)\b\s*/iu
+// Compare the same relation in context, including a subject before the
+// predicate. Keep subject and object separate: unrelated negated clauses
+// and changes to both arguments cannot establish a contradiction.
+function relation(clause:string){
+  const match=/(没有|不是|并未|并不|不曾|未|是|有|\bnot\b|\bnever\b)/iu.exec(clause)
+  if(!match)return {negative:false,key:clause}
+  const [verb]=match
+  const before=clause.slice(0,match.index).trimEnd()
+  const after=clause.slice(match.index+verb.length).trimStart()
+  const copula=before.length>0&&(verb==='没有'||verb==='不是'||verb==='是'||verb==='有')
+  return {negative:verb!=='是'&&verb!=='有',key:copula?JSON.stringify([before,after]):(before+' '+after).trim()}
+}
 const wordSegmenter=new Intl.Segmenter(undefined,{granularity:'word'})
 const norm=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase()
 const numeral=/[+−-]?\d+(?:,\d{3})*(?:\.\d+)?/gu
 function directContradiction(text:string,notes:readonly {text:string}[]):boolean{
-  const original=notes.flatMap(n=>units(n.text).flat()).map(norm)
-  const candidates=units(text).flat().map(norm)
+  const clauses=(text:string)=>units(text).flat().flatMap(c=>c.split(/[：:]/u)).map(norm)
+  const original=notes.flatMap(n=>clauses(n.text))
+  const polarity=new Map(original.map(c=>{const r=relation(c);return [r.key,r.negative] as const}))
+  const candidates=clauses(text)
   for(const c of candidates){
+    const claim=relation(c)
+    if(polarity.has(claim.key)&&polarity.get(claim.key)!==claim.negative)return true
     if(original.includes(c))continue
     // Detect the literal promotion of a restricted consequent to an
     // unconditional sentence. No requirement that a paraphrase reuse any
@@ -63,7 +78,6 @@ function directContradiction(text:string,notes:readonly {text:string}[]):boolean
       /(?:才|方)(?=[\p{L}\p{N}])/u.test(tail)&&norm(tail.replace(/(?:才|方)(?=[\p{L}\p{N}])/u,''))===c))))return true
     const mask=(s:string)=>s.replace(numeral,'#')
     if((c.match(numeral)?.length??0)>0 && original.some(s=>mask(s)===mask(c)))return true
-    if(original.some(s=>strongNeg.test(s)!==strongNeg.test(c)&&norm(s.replace(strongNeg,''))===norm(c.replace(strongNeg,''))))return true
     // Swapping two nouns in an otherwise unchanged clause may reverse the
     // author/recipient. Do not infer this from a loosely similar rendering.
     // Limit it to full, same-words statements with the two changed slots.
@@ -116,6 +130,31 @@ function respectsAmounts(text:string,basis:string){
   return true
 }
 
+// An attributed test outcome and an independently verified tool result
+// have different authorities. Match the complete subject and outcome of a
+// standalone statement. Never extract a positive fragment from a condition.
+function reportedVerification(text:string,notes:readonly {text:string}[],facts:Parameters<typeof receiptClaim>[1]){
+  if(!notes.length||facts.checks?.some(c=>
+    c.commandState!=='unknown'&&c.commandState!=='returned-unknown'||
+    c.sawFailedCase||c.sawPassedCase||c.failed!=null||c.passed!=null||c.exitCode!=null))return false
+  const statements=(s:string)=>[...sentences.segment(s)].flatMap(x=>
+    x.segment.split(/[；;]/u).map(v=>norm(v.replace(/[。.]\s*$/u,''))).filter(Boolean))
+  // A report can introduce the details after a colon. Keep the whole
+  // subject, including any restrictions, and never select the trailing fragment.
+  const assertion=(s:string)=>s.replace(/(测试|验证|检查)(?:均已|都已|已)(通过|失败)$/u,'$1$2')
+  const cited=new Set(notes.flatMap(n=>statements(n.text)).map(s=>assertion(s.split(':',1)[0])))
+
+  let matched=false
+  for(const statement of statements(text)){
+    const verdict=receiptClaim(statement,facts)
+    if(!verdict)continue
+    const key=assertion(statement)
+    if(verdict!=='unsupported-verification'||!cited.has(key)||!/(?:测试|验证|检查).*?(?:通过|失败)$/u.test(key))return false
+    matched=true
+  }
+  return matched
+}
+
 export function localStoryReview(base: AuthorBase,full=false): StoryReviewer {
   return proposal => {
     const {text,kind,sources,context,goal}=proposal
@@ -123,17 +162,26 @@ export function localStoryReview(base: AuthorBase,full=false): StoryReviewer {
     if ((!notes.length&&(!full||kind!=='purpose')) || kind==='context' || kind==='blocker' || kind==='next') return
     const ids=[...new Set(sources.filter(s=>s.kind==='receipt'||Object.hasOwn(base.evidence,s.unitId)).map(s=>s.unitId))]
     if(!ids.length||ids.some(id=>!Object.hasOwn(base.evidence,id)))return
+    // A quoted task is a reference to the user's objective, not new work.
+    // When that is the sole source of prose, render the host's own text.
+    if(full&&!notes.length&&kind==='purpose'&&goal&&
+        [...sentences.segment(text)][0]?.segment.trim()===goal.trim()){
+      if(sources.some(s=>s.intent))return
+      return {decision:'grounded',proposal,evidence:sources,dependsOn:sources,selectObjective:true}
+    }
     const publicText=notes.map(n=>n.text).join('\n')
     const facts={...combineFactScopes(ids.map(id=>base.evidence[id])),publicPurpose:publicText,publicTaskContext:goal}
     if(confirmationIssue(text,facts)||!full&&findingIssue(text,facts))return
     const claim=receiptClaim(text,facts)
-    if(claim==='unsupported-recovery'||claim==='unsupported-verification')return
+    if(claim==='unsupported-recovery')return
+    const reported=claim==='unsupported-verification'
+    if(reported&&(!full||sources.some(s=>s.kind==='receipt')||!reportedVerification(text,notes,facts)))return
     // Smart publication and older callers keep the source-selection guard.
     // In full mode the narrative is a separate, explicitly attributed
     // interpretation; an approximation is never promoted to a native fact.
     if(!full && kind==='result' && notes.every(n=>/^(?:将|准备|计划|打算|接下来|我会|拟|will\b|plan\b)/iu.test(n.text.trim())))return
-    if(/(?:已获授权|已经批准|全部通过|全部完成|all tests passed)/iu.test(text) &&
-       !publicText.includes(text))return
+    if(/(?:已获授权|已经批准|全部完成)/iu.test(text)&&!publicText.includes(text))return
+    if(!reported&&/(?:全部通过|all tests passed)/iu.test(text)&&!publicText.includes(text))return
     const completeSelection=notes.length>0&&composedFrom(text,notes)
     if(full&&!completeSelection){
       if(directContradiction(text,notes))return
@@ -156,7 +204,7 @@ export function localStoryReview(base: AuthorBase,full=false): StoryReviewer {
     // Keep the public context used for corrections/conditions. A pending
     // tool that wasn't cited is not the basis of a public observation.
     const dependsOn=[...new Set([...sources,...context.filter(n=>n.kind==='reported')])]
-    if(!completeSelection)return {decision:'interpretation',proposal,evidence:sources,dependsOn}
+    if(reported||!completeSelection)return {decision:'interpretation',proposal,evidence:sources,dependsOn}
     return {decision:'grounded',proposal,evidence:sources,dependsOn}
   }
 }

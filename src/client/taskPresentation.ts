@@ -25,6 +25,16 @@ export const R12_TASK_CSS=`
 .dsv-gate-compact>summary span:first-child{font-weight:500}.dsv-gate-compact>summary span:last-child{color:var(--dsv-fg);text-decoration:underline;text-underline-offset:3px}
 .dsv-gate-compact[open]{border:1px solid var(--dsv-hairline);border-radius:8px;padding:6px 9px}.dsv-gate-compact .dsv-notice-body{margin:5px 0 8px}
 .dsv-permission-ribbon{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:1px 9px;font-size:12px;line-height:1.5;color:var(--dsv-fg2);border-block-start:1px solid var(--dsv-hairline)}
+.dsv-access{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.dsv-access p{margin:0;color:var(--dsv-fg2)}
+.dsv-access-options{border:1px solid var(--dsv-hairline);border-radius:10px;overflow:hidden}
+.dsv-access-options>div{padding:6px 10px}.dsv-access-options p{font-size:12px;line-height:1.5}
+.dsv-access-options>div+div{border-top:1px solid var(--dsv-hairline)}
+.dsv-access-options [data-selected=true]{background:color-mix(in srgb,currentColor 5%,transparent)}
+.dsv-access-options small{margin-inline-start:8px;font-size:12px;font-weight:500}
+.dsv-access-links{display:flex;gap:6px 14px;flex-wrap:wrap}
+.dsv-access button{overflow-wrap:anywhere;white-space:normal;max-width:100%;height:auto}
+.dsv-access .dsv-settings-actions{flex-wrap:wrap}
 .dsv-permission-ribbon[hidden]{display:none}.dsv-settings-permission p{font-size:13px;line-height:1.65}
 .dsv-decision-summary{display:grid;gap:4px}.dsv-decision-summary .dsv-decision-title{font-size:14px;line-height:1.5;font-weight:650}.dsv-decision-summary .dsv-brief-line{margin:0}.dsv-setting-tier{margin:9px 0 3px;font-weight:620;color:var(--dsv-fg2);font-size:12px;line-height:1.5}
 

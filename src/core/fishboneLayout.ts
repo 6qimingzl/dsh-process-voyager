@@ -109,8 +109,27 @@ export function storyLineBudget(level:SummaryLevel,reading=true){
   const count={extreme:1,high:2,medium:4,low:7}[level]
   return reading?count:Math.min(count,2)
 }
+export const STORY_DETAIL_WIDTH=304
+export const STORY_STEP_FONT=15
+// Measure on layout, not on wheel events. Reserve numbering and card padding.
+export function storySubstepHeight(steps:readonly string[],widthOf?:(text:string)=>number){
+ if(!steps.length)return 0
+ const width=STORY_DETAIL_WIDTH-32-2*STORY_STEP_FONT
+ let rows=0
+ for(const text of steps){
+   let used=0
+   rows++
+   for(const glyph of text){
+     const w=widthOf?.(glyph)??STORY_STEP_FONT
+     if(used+w>width){rows++;used=0}
+     used+=w
+   }
+ }
+ return 14+rows*STORY_STEP_FONT*1.4+(steps.length-1)*4
+}
 export interface FishboneLayoutOptions {
-  storyCards?:ReadonlyMap<string,{reading:boolean;status:boolean}>
+  contributionIds?:ReadonlySet<string>
+  storyCards?:ReadonlyMap<string,{reading:boolean;status:boolean;substeps?:readonly string[];substepHeight?:number}>
   /** Presentation density used to estimate card heights (default 'high'). */
   /** Pre-reserve screen-space text at the manual floor before the AABB pass. No re-layout during a wheel gesture. */
   readableFloor?: number
@@ -250,12 +269,6 @@ function nodeSize(node: FishboneNode, level: SummaryLevel, factsOnly: boolean, b
   return { w, h }
 }
 
-function baseWidth(node: FishboneNode): number {
-  if (node.kind === 'start') return FISHBONE_START_W
-  if (node.kind === 'waypoint' || node.kind === 'topic_reset') return FISHBONE_ANCHOR_W
-  return FISHBONE_NODE_W
-}
-
 function topExtent(node: FishboneNode, size: NodeSize): number {
   if (node.kind === 'waypoint' || node.kind === 'topic_reset') return size.anchorRadius ?? 0
   return size.h / 2
@@ -309,7 +322,7 @@ export function buildFishboneLayout(
 
   const sizes = new Map<string, NodeSize>()
   for (const n of trunk) sizes.set(n.id, nodeSize(n, level, factsOnly, false, errorFilter))
-  for (const n of branches) sizes.set(n.id, nodeSize(n, level, factsOnly, true, errorFilter))
+  for (const n of branches) sizes.set(n.id, options.contributionIds?.has(n.id)?{w:242,h:94}:nodeSize(n, level, factsOnly, true, errorFilter))
 
   // ---------------------------------------------------------------------
   if(options.storyCards&&!errorFilter)for(const n of visible){
@@ -318,7 +331,13 @@ export function buildFishboneLayout(
     const size=sizes.get(n.id)!
     // Head, padding, integral lines and optional status. Do not estimate
     // Story geometry from the legacy tool/receipt/summary card.
-    size.h=48+storyLineBudget(level,card.reading)*19+(card.status?20:0)
+    const compact=level==='high'||level==='extreme'
+    size.w=compact?210:244
+    size.h=(compact?30:48)+storyLineBudget(level,card.reading)*(compact?26:19)+(card.status?20:0)
+    if(card.substeps?.length){
+      size.w=Math.max(size.w,STORY_DETAIL_WIDTH)
+      size.h+=card.substepHeight??storySubstepHeight(card.substeps)
+    }
   }
   // Screen-space minimum: at the manual floor the compact label has one 12px title and one 11px state, with spacing.
   // Reserve BEFORE collision resolution. Keeping the envelope constant during wheel avoids anchor jumps.
@@ -341,13 +360,14 @@ export function buildFishboneLayout(
       const gapX = 28
       const gapY = 28
       const maxH = Math.max(...branches.map((b) => sizes.get(b.id)!.h))
-      const cols = Math.max(1, Math.floor((FISHBONE_MIN_WIDTH - 2 * pad + gapX) / (FISHBONE_BRANCH_W + gapX)))
+      const columnWidth = Math.max(...branches.map(b=>sizes.get(b.id)!.w))
+      const cols = Math.max(1, Math.floor((FISHBONE_MIN_WIDTH - 2 * pad + gapX) / (columnWidth + gapX)))
       branches.forEach((b, i) => {
         const s = sizes.get(b.id)!
         const col = i % cols
         const row = Math.floor(i / cols)
         boxes.set(b.id, {
-          x: pad + FISHBONE_BRANCH_W / 2 + col * (FISHBONE_BRANCH_W + gapX),
+          x: pad + columnWidth / 2 + col * (columnWidth + gapX),
           y: pad + row * (maxH + gapY) + s.h / 2,
           w: s.w,
           h: s.h,
@@ -416,12 +436,13 @@ export function buildFishboneLayout(
   // 4. Elastic horizontal columns. Multi-branch parents reserve more room.
   const colHalf = (node: FishboneNode): number => {
     const kids = childrenByParent.get(node.id)?.length ?? 0
-    let half = baseWidth(node) / 2
+    let half = sizes.get(node.id)!.w / 2
     if (kids > 0) {
       // 1–2 branches fit the base branch column; every extra branch widens it
       // a little so multi-branch anchors visually own their space.
       const elastic = Math.min(48, Math.max(0, (kids - 2) * 6))
-      half = Math.max(half, FISHBONE_BRANCH_W / 2 + FISHBONE_BRANCH_STAGGER) + elastic
+      const branchWidth=Math.max(...childrenByParent.get(node.id)!.map(child=>sizes.get(child.id)!.w))
+      half = Math.max(half, branchWidth / 2 + FISHBONE_BRANCH_STAGGER) + elastic
     }
     return half
   }

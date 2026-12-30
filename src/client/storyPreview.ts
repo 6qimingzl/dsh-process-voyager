@@ -4,7 +4,7 @@ import {BUILD_ID} from '../core/buildIdentity.ts'
 import {STORY_READING_DEV} from '../core/story/flag.ts'
 import type {SnapshotResponse} from '../core/types.ts'
 import {indexStory} from '../core/story/stages.ts'
-import {readStory, type StoryLine, type StorySourceRef} from '../core/story/reading.ts'
+import {readStory,reconcileReadings, type StoryLine, type StorySourceRef} from '../core/story/reading.ts'
 import {readReviewedStory} from '../core/story/author.ts'
 import {acceptedStageLinks} from './acceptedStageLinks.ts'
 import {acceptedUnitReadings} from './acceptedUnitReading.ts'
@@ -111,10 +111,10 @@ function project(s:SnapshotResponse,visible:boolean,lang:Lang,turnId:string|unde
  }
  // The host already checked the route, session and original event prefix.
  // Keep the short display lease even when restoring without a model request.
+ let saved:readonly StoryLine[]=[]
  if(prose&&s.hostBuildId===BUILD_ID&&p.firstRunNoticeAck&&!p.factsOnly&&!p.paused&&
-   s.panelActive&&['smart','full'].includes(p.aiParticipation??'')&&
-   !s.routePauses?.some(r=>r.protocol==='summary'&&r.paused)){
-   lines.push(...savedStoryLines(s,t.turnId))
+   s.panelActive&&['smart','full'].includes(p.aiParticipation??'')){
+   saved=savedStoryLines(s,t.turnId)
  }
  if(modelAllowed){
   // Retain strong provenance requirements on legacy prose. There is no
@@ -128,8 +128,9 @@ function project(s:SnapshotResponse,visible:boolean,lang:Lang,turnId:string|unde
   // Author wire receipts bind to the host's source-only stage index. Accepted
   // navigation joins may differ; display still locates each returned exact ref.
   const wireIndex=joins?.size?indexStory(j,t.turnId,{evidence}):index
-  if(wireIndex)lines.push(...readReviewedStory(s,wireIndex,now))
+  if(wireIndex)saved=reconcileReadings(saved,readReviewedStory(s,wireIndex,now))
  }
+ lines.push(...saved)
  const reading=readStory(index,lines,{active,completed:closed,after:cu?.fromSeq,through:cu?.toSeq??cutoff,currentBlockerRefs})
  return taskOutline(index,reading,t,lang==='en',p.aiParticipation==='smart')
 }

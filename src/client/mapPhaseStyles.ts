@@ -156,4 +156,12 @@ export const mapPhaseStyles=mapFilterStyles+`
 .dsv-scope .dsv-map-local-tools::before{content:"";position:absolute;inset:-10px 0 100%;background:var(--dsv-bg);pointer-events:none}
 .dsv-fishbone-tab .dsv-fish-node.is-dim:not(.is-selected){opacity:.82}
 .dsv-fishbone-tab .dsv-fish-node{scroll-margin-top:80px}
+
+.dsv-stage-caption{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;color:var(--dsv-fg2);padding:0 4px;line-height:1.7}
+.dsv-stage-caption strong{color:var(--dsv-accent)}
+.dsv-p025-point[data-selected]{border-inline-start-color:var(--dsv-accent);background:color-mix(in srgb,var(--dsv-accent) 7%,transparent);border-radius:0 8px 8px 0}
+.dsv-p025-point[data-selected]:before{background:var(--dsv-accent)}
+.dsv-p025-point[data-story-stage]{padding-block:8px}
+.dsv-p025-point[data-story-stage]:before{top:15px}
+@media(prefers-reduced-motion:no-preference){.dsv-p025-point[data-story-stage]{transition:background-color .16s,border-color .16s}}
 `

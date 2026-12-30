@@ -32,7 +32,7 @@ export function LivePublicNote({note,session,selected,earlier,step,lang,t,lead=f
     <div className="dsv-source-identity">{zh?'原始说明':'Original statement'} · {zh?'第 '+note.ref.turnIndex+' 轮':'Turn '+note.ref.turnIndex}{step?(zh?'，第 '+step+' 步':', step '+step):''} · {zh?'记录 '+sourceSeq:'Event '+sourceSeq}</div>
     <blockquote dir="auto">{note.text}</blockquote>
     {selected?<small>{zh?'AI 选取了这段原话，没有改写。':'The AI selected this quotation without rewriting it.'}</small>:null}
-    <JumpButton sessionId={session} turn={note.ref.turnIndex} step={step} seq={sourceSeq} label={step?(zh?'在对话中查看':'View in conversation'):(zh?'打开原话所在轮次':'Open the turn containing this quote')} t={t} quiet/>
+    <JumpButton sessionId={session} turn={note.ref.turnIndex} step={step} seq={sourceSeq} quote={sourceSeq?quote:undefined} label={sourceSeq?(zh?'在对话中查看':'View in conversation'):(zh?'打开原话所在轮次':'Open the turn containing this quote')} t={t} quiet/>
    </div>:null}
   </div>
  </section>

@@ -146,12 +146,16 @@ export function checkStoryDelivery(bytes:string,s:SnapshotResponse,index:StoryIn
     // No arbitrary claim replacement or current-state/approval authority can
     // be smuggled in with the generated text. 
     const path=l.origin==='model'?l.path:undefined
-    const parent=path&&path.role!=='spine'?index.byUnit.get(path.parentUnit):undefined
-    const anchor=index.byUnit.get(l.sourceRefs.find(r=>r.seq===l.seq)!.unitId)
+    const parent=path&&path.role!=='spine'&&path.parentUnit?index.byUnit.get(path.parentUnit):undefined
+    const focus=l.origin==='model'&&s.preferences.aiParticipation==='full'?l.focusSeq:undefined
+    const located=l.sourceRefs.find(r=>r.seq===(focus??l.seq))
+    if(!located)return []
+    const anchor=index.byUnit.get(located.unitId)
     const link=path?.role==='spine'?path:path&&['support','detour','ruled_out'].includes(path.role)&&
-      parent&&anchor&&parent.goalSeq===anchor.goalSeq&&parent.through<anchor.from&&
-      (parent.lane===anchor.lane||l.sameWorkspace&&s.preferences.aiParticipation==='full'||l.closeout&&t.endRecorded&&t.endReason==='completed')?path:undefined
-    return [{kind:l.kind,text:l.text,origin:l.origin,seq:l.seq,unitIds:[...l.unitIds],
+      (path.parentUnit===undefined ? s.preferences.aiParticipation==='full' :
+       parent&&anchor&&parent.goalSeq===anchor.goalSeq&&parent.through<anchor.from&&
+       (parent.lane===anchor.lane||l.sameWorkspace&&s.preferences.aiParticipation==='full'||l.closeout&&t.endRecorded&&t.endReason==='completed'))?path:undefined
+    return [{kind:l.kind,text:l.text,origin:l.origin,seq:l.seq,...(focus!==undefined&&{focusSeq:focus}),unitIds:[...l.unitIds],
       ...(l.origin==='model'&&l.sameWorkspace===true&&s.preferences.aiParticipation==='full'?{sameWorkspace:true}:{}),
       ...(l.origin==="model"&&safeAuthorText(l.heading)?{heading:l.heading}:{}),...(link?{path:link}:{}),...(l.closeout===true&&l.origin==='model'&&t.endRecorded&&t.endReason==='completed'?{closeout:true}:{}),
       sourceRefs:l.sourceRefs.map(r=>({unitId:r.unitId,seq:r.seq,...(r.callId?{callId:r.callId}:{})})),...(l.interpretation&&{interpretation:l.interpretation}),...(sourceNotes.length&&{sourceNotes}),...(l.historyOnly?{historyOnly:true}:{})}]

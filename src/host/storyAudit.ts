@@ -26,13 +26,15 @@ export function parseAudit(raw:string,count:number):Verdict[]|undefined{
 
 // The unit of work is the latest saved reading of a turn, not a stream
 // delta. Replacements supersede queued work, identical items cost nothing.
+// Source addresses identify evidence, not the claims made about it.
+const candidateKey=(refs:StoryLine['sourceRefs'],text:string)=>JSON.stringify([refs,text])
 export class TurnAudit {
  private items=new Map<string,Candidate>()
  private decisions=new Map<Candidate,Verdict|'failed'>()
  constructor(readonly turn:string,readonly epoch:number,readonly route:string){}
  add(items:Candidate[]){
   for(const item of items){
-   const key=JSON.stringify(item.refs)
+   const key=candidateKey(item.refs,item.text)
    const prior=this.items.get(key)
    if(prior?.text===item.text&&JSON.stringify(prior.sources)===JSON.stringify(item.sources))continue
    if(prior)this.decisions.delete(prior)
@@ -40,8 +42,8 @@ export class TurnAudit {
   }
  }
  select(lines:readonly StoryLine[],source:(id:string,seq:number)=>string|undefined){
-  const available=new Map(lines.map(l=>[JSON.stringify(l.sourceRefs),l.text]))
-  return [...this.items].flatMap(([key,item])=>available.get(key)===item.text&&
+  const available=new Set(lines.map(l=>candidateKey(l.sourceRefs,l.text)))
+  return [...this.items].flatMap(([key,item])=>available.has(key)&&
     item.sources.every(s=>item.refs.some(r=>r.seq===s.seq&&!r.callId&&source(r.unitId,s.seq)===s.text))?[item]:[])
  }
  batch(items:Candidate[]){

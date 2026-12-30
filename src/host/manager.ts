@@ -56,7 +56,7 @@ import { callSummaryModel, type LlmLike, type SummaryCallResult } from './llm.ts
 import {loopbackBase} from './localModel.ts'
 import {LocalControlRejection,type LocalControlCode} from './localControl.ts'
 
-export const PLUGIN_VERSION = '0.1.0-beta.5.story.22'
+export const PLUGIN_VERSION = '0.1.0-beta.6'
 export const API_PREFIX = '/dsh-process-voyager/api'
 export const PANEL_ACTIVE_TTL_MS = 5_000
 /** Deprecated compatibility constant; never measures private content. */
@@ -146,6 +146,7 @@ interface ClearPlan {
 type ClearOutcome =
   | { kind: 'ok'; result: ClearResult }
   | { kind: 'expanded'; preview: ClearPreviewResult }
+  | { kind: 'storage-failed' }
   | { kind: 'invalid' }
 
 /** Missing/empty scope keeps the historical "session" default; anything else is invalid. */
@@ -878,9 +879,12 @@ export class VoyagerHost {
     return this.preferencesPermit(parent)&&this.preferencesPermit(child)&&parent.childSummaryMode==='auto'&&child.childSummaryMode==='auto'&&settingSame(parent.summaryModel??{mode:'follow'},child.summaryModel??{mode:'follow'})&&this.fullRoutePermitted(rt)&&this.fullRoutePermitted(rt,undefined,id,child)
   }
   private gateOpen(rt: Runtime, now: number): boolean {
+    return this.readingAllowed(rt,now)&&this.fullRoutePermitted(rt)
+  }
+  private readingAllowed(rt: Runtime, now: number): boolean {
     const p = this.forSession(rt)
     return this.writable() && (!this.verifyLiveProfile||this.currentScope()) && owner(rt.peer) && rt.hydrated && rt.panelVisible && now - rt.lastPanelPollAt <= PANEL_ACTIVE_TTL_MS &&
-      this.preferencesPermit(p) && this.fullRoutePermitted(rt) && (this.rootId(rt)===rt.sessionId || this.preferencesPermit(this.preferencesForId(this.rootId(rt))))
+      this.preferencesPermit(p) && (this.rootId(rt)===rt.sessionId || this.preferencesPermit(this.preferencesForId(this.rootId(rt))))
   }
 
   private auditRunning?:AbortController
@@ -984,18 +988,24 @@ export class VoyagerHost {
     if (!this.writable() || this.orphanCleanupRunning || this.prefs.cacheRetention === 'memory_only') return
     this.orphanCleanupRunning = true
     try {
-      const query = this.ctx.get('sessionQuery')
-      if (!query || typeof query.listSessions !== 'function') return
-      const records = await query.listSessions()
-      if (!Array.isArray(records)||!this.writable()||this.verifyLiveProfile&&!this.currentScope()||records.some((r:any)=>typeof r?.header?.id!=='string'||!r.header.id)) return
-      const ids = new Set<string>(records.map((r: any) => r?.header?.id).filter((x: any): x is string => typeof x === 'string'))
-      // An authoritative empty list means every cached session was deleted.
-      this.store.pruneOrphans(ids)
-      for (const rt of Array.from(this.runtimes.values())) {
-        if (!ids.has(rt.sessionId)) {
-          try { rt.abort?.abort(new Error('runtime-rebuild')) } catch { /* ignore */ }
-          rt.revokePeer?.();this.runtimes.delete(rt.sessionId)
-        }
+      // A query listing may be live-only, or omit unreadable headers.
+      // Only a successful point lookup against the same durable backend
+      // can establish absence. Runtime eviction belongs to session events.
+      const disk=this.ctx.get('sessionPersistence'),live=this.ctx.get('sessions')
+      if(typeof disk?.stat!=='function'||typeof live?.get!=='function')return
+      const store=this.store
+      const valid=()=>!this.disposed&&this.store===store&&this.writable()&&
+        (!this.verifyLiveProfile||this.currentScope())&&this.prefs.cacheRetention!=='memory_only'&&
+        this.ctx.get('sessionPersistence')===disk&&this.ctx.get('sessions')===live
+      for(const id of store.sessionIds()){
+        if(!valid())return
+        const original=store.get(id)
+        if(!original||live.get(id)||this.runtimes.has(id))continue
+        let record
+        try{record=await disk.stat(id)}catch{continue}
+        if(!valid())return
+        if(record===undefined&&store.get(id)===original&&!live.get(id)&&!this.runtimes.has(id))
+          store.remove(id)
       }
     } catch (e) { this.noteError('cleanupOrphans', e) } finally { this.orphanCleanupRunning = false }
   }
@@ -2414,6 +2424,7 @@ export class VoyagerHost {
       this.releasePanel(rt)
     }
     const result = this.makeSnapshot(rt, now, peer, panelOpen)
+    if(owner(peer)&&this.store.cacheIssue)result.cacheIssue=this.store.cacheIssue
     if(owner(peer)&&rt.competingAt!==undefined&&now>=rt.competingAt&&now-rt.competingAt<6000)result.competingPanel=true
     if(panelOpen&&laneView&&this.laneViews.authorized(laneView,peer)&&!rt.identityConflict)result.readOnlyLaneTicket=laneView.ticket
     // A scoped lane can outlive the visible panel. Bind goals separately to the
@@ -2525,11 +2536,12 @@ export class VoyagerHost {
       }
     }
     if(STORY_READING_DEV&&p026&&panelOpen&&result.publicGoalView&&result.readOnlyLaneTicket&&
-       owner(peer)&&rt.peer?.signal===peer.signal&&this.gateOpen(rt,now)&&this.trustedSession(rt)&&!rt.identityConflict&&
-       !this.children.unverifiedDelegated(rt.sessionId,rt.serverHeader)&&!result.routePauses?.some(r=>r.protocol==='summary'&&r.paused)){
-      const saved=retainedReadings(this.store.get(sessionId)&&{sessionId,readings:rt.readings},result.journey,this.readingRoute(rt),result.reviewedStoryDelivery?.lines)
+       owner(peer)&&rt.peer?.signal===peer.signal&&this.readingAllowed(rt,now)&&this.trustedSession(rt)&&!rt.identityConflict&&
+       !this.children.unverifiedDelegated(rt.sessionId,rt.serverHeader)){
+      const saved=retainedReadings(this.store.get(sessionId)&&{sessionId,readings:rt.readings},result.journey)
       if(saved?.length)result.retainedReadings=saved
-      if(rt.audit&&!result.journey.turnActive&&result.preferences.semanticAudit!==false&&result.preferences.aiParticipation==='full'){
+      if(rt.audit&&!result.journey.turnActive&&result.preferences.semanticAudit!==false&&result.preferences.aiParticipation==='full'&&
+         this.fullRoutePermitted(rt)&&!result.routePauses?.some(r=>r.protocol==='summary'&&r.paused)){
         const report=rt.audit.queue.report(this.auditItems(rt))
         if(report.checked||report.failed)result.semanticReport=report
       }
@@ -2832,6 +2844,7 @@ export class VoyagerHost {
     for(const id of clearedIds)this.children.forget(id)
     this.usageBook.clear(clearedIds)
     const cleared = this.store.clearSessionIds(clearedIds)
+    if(this.store.cacheIssue)return {kind:'storage-failed'}
     const removed = cleared.removed
     // A shrink is observable only when a previewed affected target disappeared;
     // an empty preview shrinking to nothing is not a reduction.
@@ -3223,6 +3236,7 @@ export class VoyagerHost {
             this.now(),
           )
           if (outcome.kind === 'ok') { send(200, outcome.result); return }
+          if(outcome.kind==='storage-failed'){send(503,{code:'storage-failed',error:'本地存档清理未确认，请检查存储状态。'});return}
           if (outcome.kind === 'expanded') {
             send(409, {
               error: CLEAR_PREVIEW_EXPANDED_MESSAGE,

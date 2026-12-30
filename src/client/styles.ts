@@ -105,7 +105,7 @@ export const VOYAGER_CSS = `
 
 /* ---- Panel chrome / two-row top rail ---- */
 .dsv-topbar { padding: 11px 12px 9px; background: var(--dsv-bg); flex: 0 0 auto; display: flex; flex-direction: column; gap: 7px; }
-.dsv-topline { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0; }
+.dsv-topline { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; min-width: 0; }
 .dsv-tabs { display:grid; grid-template-columns:repeat(3,1fr); position:relative; isolation:isolate; padding:3px; border-radius:10px; background:var(--dsv-card2); flex:0 0 auto; }
 .dsv-tabs::before { content:""; position:absolute; inset:3px auto 3px 3px; width:calc((100% - 6px)/3); border-radius:7px; background:var(--dsv-card); box-shadow:0 1px 3px color-mix(in srgb,var(--dsv-fg) 10%,transparent),inset 0 0 0 1px var(--dsv-border); pointer-events:none; z-index:-1 }
 .dsv-tabs[data-current=fishbone]::before { transform:translateX(100%) }
@@ -608,9 +608,6 @@ export const VOYAGER_CSS = `
 .dsv-compact-headline { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dsv-compact-time { flex: 0 0 auto; color: var(--dsv-fg2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .dsv-compact-stale { flex: 0 0 auto; color: var(--dsv-warn-text); font-size: 11px; }
-@keyframes dsv-row-in { from { opacity: .25; } to { opacity: 1; } }
-.dsv-steprow { animation: dsv-row-in .12s ease-out both; }
-.dsv-keystep { animation: dsv-row-in .12s ease-out both; }
 .dsv-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 9px 2px 2px; color: var(--dsv-fg2); font-size: 10.5px; line-height: 1.5; }
 .dsv-legend > span { white-space: nowrap; }
 

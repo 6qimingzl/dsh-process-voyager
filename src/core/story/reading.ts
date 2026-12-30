@@ -1,12 +1,16 @@
-import type {StoryIndex, StoryStage} from './stages.ts'
+import type {StoryCall, StoryIndex, StoryStage} from './stages.ts'
 
 export type Meaning = 'purpose' | 'finding' | 'change' | 'result' | 'blocker' | 'next'
 export interface StorySourceRef { unitId:string; seq:number; callId?:string }
 export interface StoryTurnSource {
   turnId:string; turnIndex:number; goalSeq:number; eventSeq:number; kind:'goal'|'progress'|'reply'
 }
-export type StoryPath={role:'spine'}|{role:'support'|'detour'|'ruled_out';parentUnit:string}
+export type StoryPath={role:'spine'}|{role:'support'|'detour'|'ruled_out';parentUnit?:string}
 export interface StoryLine {
+  /** Assigned on local adoption only. Never supplied by the language model. */
+  archiveRevision?:number
+  /** Cited event locating the work, independent of the latest evidence. */
+  focusSeq?:number
   heading?:string
   path?:StoryPath
   sameWorkspace?:boolean
@@ -40,6 +44,75 @@ export interface StoryLine {
   /** Upstream verified a deliverable, an actual verification, or a specific open item. */
   outcomeRole?: 'deliverable'|'verification'|'remaining'
 }
+// Source addresses establish provenance. Multiple independent decisions
+// can share the same paragraph, so they cannot serve as a step identity.
+export function fullLead(lines:readonly StoryLine[]){
+  const choices=lines.filter(l=>l.origin==='model'&&l.kind!=='context'&&!l.supporting)
+  // A new *purpose* describes the current action. It must not mask an
+  // earlier decision, verified change or finding in the stage outline.
+  return newestClaim(choices.filter(l=>l.kind!=='purpose'))??newestClaim(choices)
+}
+
+function newestClaim(lines:readonly StoryLine[]){
+  return [...lines].sort((a,b)=>Number(!!a.historyOnly)-Number(!!b.historyOnly)||
+    b.seq-a.seq||Number(b.path?.role==='spine')-Number(a.path?.role==='spine')||
+    Number(!!b.heading)-Number(!!a.heading))[0]
+}
+
+// A title and a dependency answer different questions. Keep route changes
+// independent of the stage's presentation choice.
+export function stageRouteLead(lines:readonly StoryLine[]){
+  return newestClaim(lines.filter(l=>l.origin==='model'&&!l.supporting&&l.kind!=='context'&&
+    (l.path?.role==='spine'||l.path?.parentUnit)))
+}
+
+export function relatedSteps(lines:readonly StoryLine[],primary:StoryLine){
+  const selected:StoryLine[]=[]
+  const texts=new Set([normalize(primary.text)])
+  const headings=new Set(primary.heading?[normalize(primary.heading)]:[])
+  for(const line of [...lines].sort((a,b)=>b.seq-a.seq)){
+    if(line.origin!=='model'||line.kind==='context'||line.supporting||
+       !line.heading||!line.sourceRefs?.length)continue
+    const title=normalize(line.heading),text=normalize(line.text)
+    if(headings.has(title)||texts.has(text))continue
+    texts.add(text)
+    headings.add(title)
+    selected.push(line)
+  }
+  return selected.sort((a,b)=>a.seq-b.seq)
+}
+
+// The archive, the owner cache and the UI must agree about what a revision replaces.
+export function readingIdentity(l:StoryLine){
+  return JSON.stringify([l.origin,l.kind,l.sourceRefs?.map(r=>[r.unitId,r.seq,r.callId]),l.focusSeq??l.seq])
+}
+
+// The replacement unit is a claim. Once an evidence address has sibling
+// claims, update just the matching subject, preserving the other decisions.
+export function revisionRemainder(previous:readonly StoryLine[],incoming:readonly StoryLine[]){
+  const next=new Map<string,Set<string>>(),counts=new Map<string,number>()
+  for(const l of incoming){
+    const key=readingIdentity(l),group=next.get(key)??new Set<string>()
+    group.add(l.heading||l.text)
+    next.set(key,group)
+  }
+  for(const l of previous){
+    const key=readingIdentity(l)
+    counts.set(key,(counts.get(key)??0)+1)
+  }
+  return previous.filter(l=>{
+    const key=readingIdentity(l),group=next.get(key)
+    if(!group)return true
+    return counts.get(key)!>1&&group.size===1&&!group.has(l.heading||l.text)
+  })
+}
+
+export function reconcileReadings(saved:readonly StoryLine[],live:readonly StoryLine[]){
+  if(!live.length)return saved
+  if(!saved.length)return live
+  return [...live,...revisionRemainder(saved,live)]
+}
+
 export interface Chapter {
   id: string
   evidence: readonly string[]
@@ -87,10 +160,31 @@ function mark(p:Placement) {
   return JSON.stringify([p.goal,p.stage?.id??p.line.turnSource?.kind??p.owner,normalize(p.line.text)])
 }
 
+// Scope the lookup to one read. A reused call ID still needs the exact
+// stage, unit and event address of one of its original occurrences.
+function callLookup(){
+  const stages=new Map<StoryStage,Map<string,StoryCall[]>>()
+  return (stage:StoryStage,id:string)=>{
+    const groups=stage.operations
+    if(groups.length===1&&groups[0].length===1)return groups[0][0].callId===id?groups[0]:undefined
+    let calls=stages.get(stage)
+    if(!calls){
+      calls=new Map<string,StoryCall[]>()
+      for(const group of groups)for(const call of group){
+        const entries=calls.get(call.callId)
+        if(entries)entries.push(call)
+        else calls.set(call.callId,[call])
+      }
+      stages.set(stage,calls)
+    }
+    return calls.get(id)
+  }
+}
+
 /** Input is ephemeral and already authorized. We check placement, not truth.
  * Do not use sequence-in-range as a substitute for validating a source event
  * or its owner before calling this function. */
-function locate(index:StoryIndex,line:StoryLine):Placement|undefined {
+function locate(index:StoryIndex,line:StoryLine,calls:ReturnType<typeof callLookup>):Placement|undefined {
   if (!line.text?.trim() || !pos(line.seq) || line.seq > index.revision) return
   const t = line.turnSource
   if (t) {
@@ -113,14 +207,16 @@ function locate(index:StoryIndex,line:StoryLine):Placement|undefined {
   if (refs !== undefined) {
     if (!refs.length) return
     const referenced = new Set<string>()
+    const focus=line.origin==='model'?line.focusSeq??line.seq:line.seq
+    if(!refs.some(r=>r.seq===line.seq))return
     for (const r of refs) {
       const span = index.span.get(r.unitId), stage = index.byUnit.get(r.unitId)
       if (!units.has(r.unitId) || !span || !stage || !pos(r.seq) ||
           r.seq < span[0] || r.seq > span[1] || r.seq > line.seq) return
-      if (r.callId !== undefined && !stage.operations.some(group=>group.some(c=>
-          c.callId===r.callId && c.unitId===r.unitId && (c.seq===r.seq || c.resultSeq===r.seq)))) return
-      if (r.seq === line.seq) {
-        if (anchor && anchor !== stage) return // ambiguous latest source
+      if (r.callId !== undefined && !calls(stage,r.callId)?.some(c=>
+          c.unitId===r.unitId && (c.seq===r.seq || c.resultSeq===r.seq))) return
+      if (r.seq === focus) {
+        if (anchor && anchor !== stage) return // ambiguous placement
         anchor = stage
       }
       referenced.add(r.unitId)
@@ -177,8 +273,8 @@ const observed=(p:Placement)=>p.exact && (
  * over source events; a completion describes reported/verified deliverables,
  * never upgrades an observation, quote or process exit to a success. */
 export function readStory(index: StoryIndex, admitted: readonly StoryLine[], opts:StoryReadOptions):Reading {
-  const rows:Placement[]=[]
-  for (const l of admitted) {const p=locate(index,l); if (p) rows.push(p)}
+  const rows:Placement[]=[],calls=callLookup()
+  for (const l of admitted) {const p=locate(index,l,calls); if (p) rows.push(p)}
   rows.sort(latestFirst)
   const retired=new Set<Placement>(), byClaim=new Map<string,Placement[]>()
   const retiredAt=new Map<Placement,number>()
@@ -203,12 +299,34 @@ export function readStory(index: StoryIndex, admitted: readonly StoryLine[], opt
     }
   }
   const eligible=(p:Placement)=> p.exact && !p.line.historyOnly && !retired.has(p) && verifiedState(p,opts)
+  // A call-only purpose describes an attempt, not a distinct conclusion.
+  // When a newer account covers all of its calls, keep the earlier wording
+  // in the evidence history. Public findings may legitimately share sources.
+  const attemptsByCall=new Map<string,Set<string>[]>()
+  const supersededAttempts=new Set<Placement>()
+  for(const p of rows){
+    const l=p.line
+    if(!p.exact||retired.has(p)||l.origin!=='model'||l.kind!=='purpose'||
+       !l.sourceRefs?.length||l.sourceRefs.some(r=>!r.callId))continue
+    const calls=new Set(l.sourceRefs.map(r=>JSON.stringify([p.goal,r.unitId,r.callId])))
+    const keys=[...calls]
+    const later=attemptsByCall.get(keys[0])
+    if(l.historyOnly&&later?.some(group=>keys.every(k=>group.has(k)))){
+      supersededAttempts.add(p)
+      continue
+    }
+    for(const key of keys){
+      const groups=attemptsByCall.get(key)??[]
+      groups.push(calls)
+      attemptsByCall.set(key,groups)
+    }
+  }
   const groups=new Map<string, {shown:Placement[]; history:Placement[]}>()
   for (const p of rows) if (p.stage && !p.line.supporting) {
     const g=groups.get(p.stage.id)??{shown:[],history:[]}
     const milestone=p.line.historyOnly&&p.line.origin==='model'&&p.exact&&
       (p.line.kind==='finding'||p.line.kind==='change'||p.line.kind==='result'||p.line.kind==='purpose')&&!retired.has(p)
-    const historical=(!eligible(p)&&!milestone) || p.line.kind==='context'
+    const historical=supersededAttempts.has(p)||(!eligible(p)&&!milestone) || p.line.kind==='context'
     ;(historical?g.history:g.shown).push(p)
     groups.set(p.stage.id,g)
   }

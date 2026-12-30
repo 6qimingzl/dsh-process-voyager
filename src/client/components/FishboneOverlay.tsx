@@ -1,7 +1,9 @@
+import {StepList} from './StepList.tsx'
+import {reviewStatusLabel} from '../../core/errorReview.ts'
 import {useMapCamera} from '../useMapCamera.ts'
-import {storyLineBudget} from '../../core/fishboneLayout.ts'
+import {storyLineBudget,storySubstepHeight,STORY_STEP_FONT} from '../../core/fishboneLayout.ts'
 import {activityHeading} from '../../core/story/activity.ts'
-import {useStoryMap,storyPaths,storyMapGroups,stepRecordGroups,storyRound,storyNodeText,recordHeading,storyNodeUpdate,storyStepTitle,storyReadingText,storyVisibleUnits,storyUnitsAt} from '../storyMap.ts'
+import {useStoryMap,storyPaths,storyMapGroups,stepRecordGroups,storyRound,storyNodeText,recordHeading,storyNodeUpdate,storyStepTitle,storyForks,storySubsteps,storyReadingText,storyVisibleUnits,storyUnitsAt} from '../storyMap.ts'
 import {StoryMapReader,StoryNodeRecord,StoryMapFocus,hasFullNodeReading} from './StoryMapReader.tsx'
 import {evidenceOwnerLease,evidenceTargetActive,type EvidenceTargetScope} from '../evidenceOwnerScope.ts'
 import {layoutDelegationLeaves} from '../mapDelegationLeaves.ts'
@@ -148,7 +150,7 @@ function NodeBody({ node, reading, tier, storyLabel, storyNote, storyProposal, p
     node.kind==='unit'&&node.status==='completed'?t('map.actionEnded'):t('map.status.'+node.status)
   const lang=settingsLang()==='en'?'en':'zh'
   if(storyLabel){
-   const failures=node.tools?.filter(t=>t.commandReceiptState==='failed'||t.operationReceiptState==='failed').length??0
+   const issues=reviewStatusLabel(node.errorReview,lang==='en')
    const waiting=node.tools?.filter(t=>t.commandReceiptState==='pending'||t.operationReceiptState==='pending').length??0
    const body=storyProposal||storyNote||storyLabel
    const reading=!!(storyProposal||storyNote||node.isAi)
@@ -156,7 +158,7 @@ function NodeBody({ node, reading, tier, storyLabel, storyNote, storyProposal, p
    return <>
     <span className="dsv-node-title" data-story-node="" data-story-fact-heading={storyLabel} data-story-node-proposal={storyProposal?'':undefined}
       style={{fontSize:'var(--dsv-map-title-size)',fontWeight:reading?600:450,lineHeight:'1.3',color:reading?'var(--dsv-fg)':'var(--dsv-fg2)',display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:`min(${lines},var(--dsv-card-lines))`,overflow:'hidden',whiteSpace:'pre-line',flexShrink:0,minWidth:0,maxWidth:'100%'}} title={body} dir="auto">{body}</span>
-    {tier!=='stage'&&(failures||waiting)?<span className="dsv-node-meta" style={{flexShrink:0,lineHeight:'16px',WebkitLineClamp:1}} data-story-action-status="">{[failures?(lang==='en'?'Errors: ':'报错 ')+failures:'',waiting?(lang==='en'?'Awaiting: ':'等待返回 ')+waiting:''].filter(Boolean).join(' · ')}</span>:null}
+    {tier!=='stage'&&(issues||waiting)?<span className="dsv-node-meta" style={{flexShrink:0,lineHeight:'16px',WebkitLineClamp:1}} data-story-action-status="">{[issues,waiting?(lang==='en'?'Awaiting: ':'等待返回 ')+waiting:''].filter(Boolean).join(' · ')}</span>:null}
    </>}
   if(node.kind==='waypoint'&&turnSummary){return <><span className="dsv-node-title">{mapStructuralTitle(node,pres.title,t)}</span><span className="dsv-node-meta dsv-map-line" data-p027-turn-boundary="">{node.status==='completed'?(lang==='en'?'Turn ended':'本轮已结束'):state}</span><span className="dsv-node-meta dsv-map-line" data-p027-turn-outcome="">{turnSummary}</span></>}
   const phaseReading=showAccepted&&!factsOnly&&tier==='detail'&&reading&&projection?.source!=='model-reading'&&projection?.source!=='public-note'&&projection?.source!=='local-evidence'
@@ -200,9 +202,9 @@ function NodeBody({ node, reading, tier, storyLabel, storyNote, storyProposal, p
 }
 
 const mapTitleSize=(zoom:number)=>Math.max(13.5,13/Math.max(.60,zoom))
-function OverlayNode({ zoom, node, reading, tier, projection,storyLabel,storyNote,storyProposal,turnSummary,completionHeadline,resultKind, resultTurnId, showClassification, box, pres, selected, dimmed, highlightActive, factsOnly, level, t, onSelect, errorMode, errorItems, allErrorItems }: {
+function OverlayNode({ zoom, node, reading, tier, projection,storyLabel,storyNote,storyProposal,substeps,substepHeight,substepCount,turnSummary,completionHeadline,resultKind, resultTurnId, showClassification, box, pres, selected, dimmed, highlightActive, factsOnly, level, t, onSelect, errorMode, errorItems, allErrorItems }: {
   node: FishboneNode
-  projection?:ReturnType<typeof actionStage>;storyLabel?:string;storyNote?:string;storyProposal?:string;turnSummary?:string;completionHeadline?:string;reading?:MapReading; tier?:'stage'|'action'|'detail'
+  projection?:ReturnType<typeof actionStage>;storyLabel?:string;storyNote?:string;storyProposal?:string;substeps?:readonly string[];substepHeight?:number;substepCount?:number;turnSummary?:string;completionHeadline?:string;reading?:MapReading; tier?:'stage'|'action'|'detail'
   resultKind?:string; resultTurnId?:string; showClassification?:boolean
   zoom:number
   box: FishboneLayoutBox
@@ -246,8 +248,8 @@ function OverlayNode({ zoom, node, reading, tier, projection,storyLabel,storyNot
   // overview CSS opacity remains in charge.
   const compact=tier==='stage'
   const lineHeight=mapTitleSize(zoom)*1.3
-  const status=!compact&&node.tools?.some(r=>[r.commandReceiptState,r.operationReceiptState].some(s=>s==='failed'||s==='pending'))
-  const room=box.h-(compact?12:42)-(status?20:0)
+  const status=!compact&&(!!node.errorReview?.length||node.tools?.some(r=>[r.commandReceiptState,r.operationReceiptState].some(s=>s==='failed'||s==='pending')))
+  const room=box.h-(compact?12:42)-(status?20:0)-(substepHeight??0)-((substepCount??0)>(substeps?.length??0)?20:0)
   const style: React.CSSProperties & {'--dsv-card-lines':number} = {
     '--dsv-card-lines':Math.max(1,Math.floor(room/lineHeight)),
     left: box.x - box.w / 2, top: box.y - box.h / 2, width: box.w, height: box.h,
@@ -350,6 +352,8 @@ function OverlayNode({ zoom, node, reading, tier, projection,storyLabel,storyNot
           {!factsOnly && node.kind==='unit' && fishbonePathKind(node)!=='chronology' ? <span className={`dsv-fish-flag is-${node.role}`} data-role-flag={node.role}>{roleLabel(t,node.role)}</span> : null}
         </span>
         <NodeBody node={node} storyLabel={storyLabel} storyNote={storyNote} storyProposal={storyProposal} reading={reading} tier={tier} projection={projection} turnSummary={turnSummary} completionHeadline={completionHeadline} completionPreviewLines={completionPreviewLines} pres={pres} t={t} factsOnly={factsOnly} moreCount={moreCount} level={level} showAccepted={resultKind==='hit'} />
+        <StepList steps={substeps}/>
+        {!!substepCount&&substepCount>(substeps?.length??0)?<span className="dsv-more-steps">{substeps?.length?'+ '+(substepCount-substeps.length):substepCount} {settingsLang()==='en'?(substeps?.length?'more':'steps'):(substeps?.length?'项':'个步骤')}</span>:null}
       </>}
   </button>
 }
@@ -577,7 +581,7 @@ function FishboneOverlayView({
       setEvidenceTarget(old=>old===evidenceTarget?null:old)
     }
   },[evidenceTarget,visibleEvidenceTarget])
-  const {view,viewRef,layer,applyView,move,stepView}=useMapCamera()
+  const {view,viewRef,layer,applyView,move,stepView,visibleView}=useMapCamera()
   const locateRequestedNode=React.useRef<string|null>(null)
   const previousQuery=React.useRef('')
   const [outsideTurn,setOutsideTurn]=React.useState<string|null>(null)
@@ -699,19 +703,35 @@ function FishboneOverlayView({
   // the latest answer. Brief-linked temporary routes remain unchanged.
   const latestTurn=journey.turns.at(-1)
   const completionGoal=filter==='all'&&!briefView&&latestTurn&&result.shown.some(t=>t.turnId===latestTurn.turnId&&t.turnIndex===latestTurn.turnIndex)?visible.find(n=>n.kind==='goal'&&!n.isActive&&n.status==='completed'&&n.turnIndex===latestTurn.turnIndex):undefined
-  const storyProposalFor=(n:FishboneNode)=>hitSet.has(n.id)?storyStepTitle(stories?.get(n.turnIndex),n,storyUnitsAt(storyHits,n.turnIndex),level):undefined
+  const storyProposalFor=(n:FishboneNode)=>hitSet.has(n.id)?storyStepTitle(stories?.get(n.turnIndex),n,storyUnitsAt(storyHits,n.turnIndex),level==='medium'?'high':level):undefined
   const completionHeadline=completionGoal?(stories?storyReadingText(storyRounds.get(completionGoal.turnIndex)?.outcome[0],mapLang):authorizedMapCompletionHeadline(snapshot,completionGoal.turnIndex,pathUnits)):undefined
   const visibleIds = React.useMemo(() => new Set(visible.map((n) => n.id)), [visible])
   const errorMode = filter === 'error'
+  const glyphWidth=React.useMemo(()=>{
+    const ctx=document.createElement('canvas').getContext('2d')
+    if(!ctx)return
+    ctx.font=STORY_STEP_FONT+'px "Segoe UI","Microsoft YaHei UI",sans-serif'
+    const widths=new Map<string,number>()
+    return (char:string)=>{
+      let w=widths.get(char)
+      if(w===undefined){w=Math.ceil(ctx.measureText(char).width);widths.set(char,w)}
+      return w
+    }
+  },[])
+  const {forks,inline}=React.useMemo(()=>storyForks(filter==='all'&&!factsOnly&&!briefView?stories:undefined,visible,hitSet),[stories,visible,hitSet,filter,factsOnly,briefView])
+  const diagram=React.useMemo(()=>forks.size?visible.concat([...forks.values()].map(f=>f.node)):visible,[visible,forks])
   const storyCards=React.useMemo(()=>stories?new Map(visible.filter(n=>n.kind==='unit').map(n=>{
     const shown=storyUnitsAt(storyHits,n.turnIndex)
     const reading=n.isAi||!!storyProposalFor(n)||hitSet.has(n.id)&&!!storyNodeUpdate(stories.get(n.turnIndex),n,shown)
-    const status=!!n.tools?.some(t=>[t.commandReceiptState,t.operationReceiptState].some(v=>v==='pending'||v==='failed'))
-    return [n.id,{reading,status}] as const
-  })):undefined,[visible,stories,hitSet,storyHits])
+    const status=!!n.errorReview?.length||!!n.tools?.some(t=>[t.commandReceiptState,t.operationReceiptState].some(v=>v==='pending'||v==='failed'))
+    const all=hitSet.has(n.id)?storySubsteps(stories.get(n.turnIndex),n,shown):[]
+    const body=inline.get(n.id)??all
+    const substeps=level==='low'?body:level==='medium'?body.slice(0,2):[]
+    return [n.id,{reading,status:status||body.length>substeps.length,substeps,all,substepCount:body.length,substepHeight:storySubstepHeight(substeps,glyphWidth)}] as const
+  })):undefined,[visible,stories,hitSet,storyHits,glyphWidth,level,inline])
   const layout = React.useMemo(
-    () => buildFishboneLayout(nodes, visible, { level, factsOnly, storyCards,readableFloor: 0.6, ...(errorMode ? { errorFilter: true } : {}) }),
-    [nodes, visible, level, factsOnly, errorMode,storyCards],
+    () => buildFishboneLayout(nodes, diagram, { level, factsOnly, contributionIds:new Set(forks.keys()), storyCards,readableFloor: 0.6, ...(errorMode ? { errorFilter: true } : {}) }),
+    [nodes, diagram, forks, level, factsOnly, errorMode,storyCards],
   )
   const receiptLeaves=React.useMemo(()=>{if(filter!=='all'||briefView)return [];const hit=new Set(result.hitIds);return layoutDelegationLeaves(visible.flatMap(n=>{if(n.kind!=='unit'||!hit.has(n.id))return [];const r=readMeaning(n);return r?.delegated?[r]:[]}),layout.boxes,layout.width,layout.height)},[filter,briefView,visible,result.hitIds,readMeaning,layout])
   const jump = selectedId && byId.get(selectedId) ? fishboneJumpTarget(byId.get(selectedId)!, journey) : undefined
@@ -836,7 +856,11 @@ function FishboneOverlayView({
     if (onFilterChange) onFilterChange(next)
     if (filterProp === undefined) setFilterState(next)
   }
-  const changeSelected = (next: string | null) => {
+  const [forkId,setForkId]=React.useState<string>()
+  const focusFork=forkId?forks.get(forkId):undefined
+  const activeFork=focusFork&&focusFork.owner===selectedId?focusFork:undefined
+  const changeSelected = (next: string | null,fork?:string) => {
+    setForkId(fork)
     if (onSelect) onSelect(next)
     if (selectedIdProp === undefined) setSelectedState(next)
   }
@@ -1235,15 +1259,17 @@ function FishboneOverlayView({
       return
     }
     const oldView = viewRef.current
+    const preserveAnchor=(before:{x:number;y:number},after:{x:number;y:number})=>{
+      const dx=before.x-after.x,dy=before.y-after.y
+      if(dx||dy)applyView({k:oldView.k,x:oldView.x+dx*oldView.k,y:oldView.y+dy*oldView.k})
+    }
     const selectedNow = selectedIdRef.current
     const oldBox = selectedNow ? prevLayout.boxes.get(selectedNow) : undefined
     const newBox = selectedNow ? layout.boxes.get(selectedNow) : undefined
     if (oldBox && newBox) {
       // Keep the selected node at the same screen position across relayouts
       // (e.g. switching density keeps the anchor in view).
-      const sx = oldView.x + oldBox.x * oldView.k
-      const sy = oldView.y + oldBox.y * oldView.k
-      applyView({ k: oldView.k, x: sx - newBox.x * oldView.k, y: sy - newBox.y * oldView.k })
+      preserveAnchor(oldBox,newBox)
     } else {
       // No selected anchor. Keep a *visible node* that existed before the
       // relayout at its old screen position (nearest to the viewport centre).
@@ -1263,9 +1289,7 @@ function FishboneOverlayView({
       if (anchorId) {
         const oldBox = prevLayout.boxes.get(anchorId)!
         const newBox = layout.boxes.get(anchorId)!
-        const sx = oldView.x + oldBox.x * oldView.k
-        const sy = oldView.y + oldBox.y * oldView.k
-        applyView({ k: oldView.k, x: sx - newBox.x * oldView.k, y: sy - newBox.y * oldView.k })
+        preserveAnchor(oldBox,newBox)
       } else if (prevLayout.width !== layout.width || prevLayout.height !== layout.height) {
         focusLatestRef.current(false)
       }
@@ -1374,7 +1398,7 @@ function FishboneOverlayView({
       // Manual zoom: clamped at MIN_MANUAL_ZOOM (0.60) by zoomAroundView, so it
       // never hides labels and never enters the forced overview. Any manual
       // navigation exits fit mode.
-      move(zoomAroundView(viewRef.current, factor, px, py),true)
+      move(zoomAroundView(visibleView(), factor, px, py),true)
       setFitMode(false)
       setOverviewActive(false)
     }
@@ -1479,7 +1503,7 @@ function FishboneOverlayView({
   // Anything that explicitly navigates out of fit mode.
   const locateSelected = () => {
     const id = selectedIdRef.current
-    if(id&&visibleIds.has(id)){if(listMode)explicitListLocate(id,byId.get(id)!.turnIndex);else focusNodeRef.current(id,{bottomReserve:true})}
+    if(id&&visibleIds.has(id)){if(listMode)explicitListLocate(id,byId.get(id)!.turnIndex);else focusNodeRef.current(activeFork?.node.id??id,{bottomReserve:true})}
   }
   const onSetScope=(next:TurnScope)=>{clearOutside();pendingTurnRef.current=null;setScope(next)}
   const requestTurnLocate=(id:string)=>{
@@ -1562,6 +1586,10 @@ function FishboneOverlayView({
     const dy = ev.clientY - d.sy
     if (!d.moved && Math.abs(dx) + Math.abs(dy) > 3) {
       d.moved = true
+      const start=visibleView()
+      d.vx=start.x
+      d.vy=start.y
+      if(start!==viewRef.current)move(start)
       setFitMode(false)
       setOverviewActive(false)
       if (overviewVisibleRef.current) {
@@ -1605,7 +1633,7 @@ function FishboneOverlayView({
   }
 
   const dimmed = (id: string) => !!highlight && !highlight.nodes.has(id)
-  const isHotWire = (w: FishboneLayoutWire) => !!highlight && (highlight.wires.has(w.id) || (highlight.nodes.has(w.from) && highlight.nodes.has(w.to)))
+  const isHotWire = (w: FishboneLayoutWire) => !!highlight && (w.to===activeFork?.node.id || highlight.wires.has(w.id) || (highlight.nodes.has(w.from) && highlight.nodes.has(w.to)))
   const isDimWire = (w: FishboneLayoutWire) => !!highlight && !isHotWire(w)
   const displayRole = selected ? (factsOnly && selected.kind === 'unit' ? 'unclassified' : selected.role) : undefined
   // `未分类` is the absence of a classification, not evidence: never chip every
@@ -1715,14 +1743,14 @@ function FishboneOverlayView({
         <div ref={layer} style={listMode?{display:'contents'}:{position:'absolute',inset:0,transformOrigin:'0 0'}} >
         {listMode?<div className="dsv-world dsv-route-index" data-overlay-ui data-map-lanes role="region" aria-label={t('map.route')}
           ref={listPanel} onScroll={e=>{listScroll.current=e.currentTarget.scrollTop}}>{!isEmpty?
-            <TurnRouteList storyNode={stories?storyNode:undefined} storyProposal={stories?storyProposalFor:undefined} readMeaning={readMeaning} phaseForTurn={phaseForTurn} terminalCompletion={completionHeadline&&completionGoal?{nodeId:completionGoal.id,text:completionHeadline}:undefined} mapLang={mapLang} result={result} nodes={visible} selected={selectedId} located={listLocated?.id} factsOnly={factsOnly} level={level} t={t}
+            <TurnRouteList substeps={n=>storyCards?.get(n.id)?.all} storyNode={stories?storyNode:undefined} storyProposal={stories?storyProposalFor:undefined} readMeaning={readMeaning} phaseForTurn={phaseForTurn} terminalCompletion={completionHeadline&&completionGoal?{nodeId:completionGoal.id,text:completionHeadline}:undefined} mapLang={mapLang} result={result} nodes={visible} selected={selectedId} located={listLocated?.id} factsOnly={factsOnly} level={level} t={t}
              filter={filter} onSelect={id=>changeSelected(selectedId===id?null:id)} folds={foldButtons} onFold={toggleExpanded}/>:null}</div>:
         <div className="dsv-world" aria-hidden={isEmpty || showTurnOverview ? true : undefined}
           data-view-k={view.k.toFixed(4)} data-view-x={view.x.toFixed(2)} data-view-y={view.y.toFixed(2)}
           style={{ '--dsv-map-title-size': mapTitleSize(view.k) + 'px', '--dsv-map-status-size': Math.max(11.5, 11.5 / Math.max(.60, view.k)) + 'px', width: layout.width, height: layout.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, visibility: isEmpty || showTurnOverview ? 'hidden' : undefined } as React.CSSProperties}>
           <svg className="dsv-world-svg" width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true">
             {receiptLeaves.map(x=><path key={'receipt:'+x.r.call} d={x.wire} data-p027-receipt-wire={x.r.call} className="dsv-p027-receipt-wire" fill="none"/>)}
-            {layout.wires.filter(w=>{if(!scoped)return true;const a=byId.get(w.from),b=byId.get(w.to);return !!a&&!!b&&!gapSeparates(result.gaps,a.turnIndex,b.turnIndex)&&(!b.isBranch||!b.attachTo||b.attachTo===w.from)}).map((w) => <path key={w.id} d={w.d} data-wire-kind={w.kind} data-wire-origin={w.kind==='branch'?(byId.get(w.to)?.attachmentOrigin??'layout'):(byId.get(w.from)?.role==='unclassified'||byId.get(w.to)?.role==='unclassified'?'chronology':'axis')}
+            {layout.wires.filter(w=>{if(!scoped||forks.has(w.to))return true;const a=byId.get(w.from),b=byId.get(w.to);return !!a&&!!b&&!gapSeparates(result.gaps,a.turnIndex,b.turnIndex)&&(!b.isBranch||!b.attachTo||b.attachTo===w.from)}).map((w) => <path key={w.id} d={w.d} data-wire-kind={w.kind} data-wire-origin={w.kind==='branch'?(forks.get(w.to)?.node.attachmentOrigin??byId.get(w.to)?.attachmentOrigin??'layout'):(byId.get(w.from)?.role==='unclassified'||byId.get(w.to)?.role==='unclassified'?'chronology':'axis')}
               data-wire-hot={isHotWire(w) ? 'true' : 'false'} data-wire-dim={isDimWire(w) ? 'true' : 'false'}
               className={`dsv-wire ${w.cls} ${isDimWire(w) ? 'is-dim' : ''} ${isHotWire(w) ? 'is-hot' : ''}`} />)}
           </svg>
@@ -1742,10 +1770,20 @@ function FishboneOverlayView({
             if (!box) return null
             const pres = fishboneNodePresentation(node, level, factsOnly)
             const errorItems = errorMode ? nodeErrorReviewItems(node) : undefined
-            return <OverlayNode zoom={view.k} storyLabel={storyNode(node)} storyProposal={storyProposalFor(node)} storyNote={snapshot.preferences.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} projection={!stories&&hitSet.has(node.id)?actionStage(readMeaning(node),mapLang,decisionLines,snapshot):undefined} turnSummary={node.kind==='waypoint'&&filter==='all'?phaseForTurn(node.turnIndex):undefined} completionHeadline={completionGoal?.id===node.id?completionHeadline:undefined} reading={readMeaning(node)} tier={view.k<.84?'stage':view.k>=1.14?'detail':'action'} showClassification={filter!=='all'} resultKind={hitSet.has(node.id)?'hit':'context'} resultTurnId={scopeIds.get(node.turnIndex)} key={node.id} node={node} box={box} pres={pres}
-              selected={selectedId === node.id} dimmed={dimmed(node.id)} factsOnly={factsOnly} level={level} t={t}
+            return <OverlayNode substepCount={storyCards?.get(node.id)?.substepCount} substepHeight={storyCards?.get(node.id)?.substepHeight} substeps={storyCards?.get(node.id)?.substeps} zoom={view.k} storyLabel={storyNode(node)} storyProposal={storyProposalFor(node)} storyNote={snapshot.preferences.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} projection={!stories&&hitSet.has(node.id)?actionStage(readMeaning(node),mapLang,decisionLines,snapshot):undefined} turnSummary={node.kind==='waypoint'&&filter==='all'?phaseForTurn(node.turnIndex):undefined} completionHeadline={completionGoal?.id===node.id?completionHeadline:undefined} reading={readMeaning(node)} tier={view.k<.84?'stage':view.k>=1.14?'detail':'action'} showClassification={filter!=='all'} resultKind={hitSet.has(node.id)?'hit':'context'} resultTurnId={scopeIds.get(node.turnIndex)} key={node.id} node={node} box={box} pres={pres}
+              selected={!activeFork&&selectedId === node.id} dimmed={dimmed(node.id)} factsOnly={factsOnly} level={level} t={t}
               highlightActive={!!highlight} errorMode={errorMode} errorItems={errorItems} allErrorItems={allErrorItems}
               onSelect={(id) => changeSelected(selectedId === id ? null : id)} />
+          })}
+          {[...forks.values()].map(({node,owner,line})=>{
+            const box=layout.boxes.get(node.id)!
+            return <button type="button" key={node.id} data-overlay-ui data-story-fork={node.role}
+              className="dsv-story-fork" aria-pressed={activeFork?.node.id===node.id} title={line.text}
+              style={{left:box.x-box.w/2,top:box.y-box.h/2,width:box.w,height:box.h}}
+              onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();activeFork?.node.id===node.id?changeSelected(null):changeSelected(owner,node.id)}}>
+              <small>{roleLabel(t,node.role)} · #{line.focusSeq??line.seq}</small>
+              <strong dir="auto">{line.heading}</strong>
+            </button>
           })}
           {receiptLeaves.map(({r,scope,box,more})=><button key={r.call} type="button" className="dsv-p027-canvas-leaf" data-p027-receipt-leaf={r.call} data-p027-receipt-owner={scope} data-p027-receipt-state={r.state} data-overlay-ui
             style={{position:'absolute',left:box.x-box.w/2,top:box.y-box.h/2,width:box.w,height:box.h}}
@@ -1791,12 +1829,12 @@ function FishboneOverlayView({
         }}
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
           <div className="dsv-card-top">
-            {displayRoleText ? <span className={`dsv-role ${roleClass(displayRole ?? selected.role)}`}>{displayRoleText}</span> : null}
+            {activeFork?<span className="dsv-role">{roleLabel(t,activeFork.node.role)}</span>:displayRoleText ? <span className={`dsv-role ${roleClass(displayRole ?? selected.role)}`}>{displayRoleText}</span> : null}
             <span className="dsv-spacer" />
             <button type="button" className="dsv-btn is-quiet" onClick={() => changeSelected(null)}>{t('selection.clear')}</button>
             {selectedVisible ? <button type="button" className="dsv-btn is-quiet dsv-locate-selected-btn" onClick={locateSelected} title={t('selection.locate')}>{t('selection.locate')}</button> : null}
           </div>
-          {stories?<StoryNodeRecord includeTurnText={filter==='all'&&!briefView} stories={stories} node={selected} snapshot={snapshot} units={storyUnitsAt(storyHits,selected.turnIndex)} lang={mapLang} t={t} onEvidence={openEvidence} grant={commandGrant}/>:null}
+          {stories?<StoryNodeRecord focusLine={activeFork?.line} includeTurnText={filter==='all'&&!briefView} stories={stories} node={selected} snapshot={snapshot} units={storyUnitsAt(storyHits,selected.turnIndex)} lang={mapLang} t={t} onEvidence={openEvidence} grant={commandGrant}/>:null}
           {stories?null:<ReadingDetail reading={readMeaning(selected)} snapshot={snapshot} lang={mapLang} grant={commandGrant} onEvidence={openEvidence}/>}
         {stories?null:completionHeadline&&completionGoal?.id===selected.id&&selectedVisible?<MapStageTrail lead s={snapshot} turn={selected.turnIndex} units={pathUnits} t={t} lang={mapLang} onReceipt={openEvidence}/>:filter==='all'&&hitSet.has(selected.id)&&level!=='extreme'?<MapStageTrail s={snapshot} turn={selected.turnIndex} units={pathUnits} anchor={selected.unitIds} t={t} lang={mapLang} onReceipt={openEvidence}/>:null}
           {selected.attachmentOrigin?<div className="dsv-route-provenance" data-route-link-source={selected.attachmentOrigin}>{t(selected.attachmentOrigin==='ai-reference'?'map.aiLink':'map.layoutLink')}</div>:null}

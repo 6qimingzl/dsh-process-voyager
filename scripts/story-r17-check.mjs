@@ -127,6 +127,45 @@ fs.writeFileSync(location,JSON.stringify(old))
 assert.equal(replay(open().get(sessionId)).rows[0].anchor,b.readingWitness())
 fs.writeFileSync(location,disk)
 console.log('PASS immediate save, older inline reading, rebuildable cache schema/prompt change and source rewrite')
+{
+ const view=Object.create(VoyagerHost.prototype),access=new AbortController()
+ const reader={sessionId,hydrated:true,panelVisible:true,lastPanelPollAt:100,peer:{principal:{kind:'owner'},signal:access.signal}}
+ const prefs={firstRunNoticeAck:true,aiParticipation:'full'}
+ Object.assign(view,{forSession:()=>prefs,writable:()=>true,rootId:()=>sessionId,fullRoutePermitted:()=>false})
+ assert.equal(view.readingAllowed(reader,100),true)
+ assert.equal(view.gateOpen(reader,100),false)
+ for(const block of [{factsOnly:true},{paused:true},{firstRunNoticeAck:false},{aiParticipation:'local-only'}]){
+  view.forSession=()=>({...prefs,...block})
+  assert.equal(view.readingAllowed(reader,100),false)
+ }
+ view.forSession=()=>prefs
+ access.abort()
+ assert.equal(view.readingAllowed(reader,100),false)
+ assert.equal(replay({sessionId,readings:[null,{},...archived]}).rows.length,1)
+ for(const broken of ['{"version":',JSON.stringify({...upgrade,readingArchive:{version:99}})]){
+  fs.writeFileSync(location,broken)
+  const bad=open()
+  assert.equal(bad.cacheIssue,'read')
+  bad.setPreferences({...db.preferences,cacheRetention:'follow_session'})
+  bad.put(sessionId,state);bad.dispose()
+  assert.equal(fs.readFileSync(location,'utf8'),broken)
+ }
+ fs.writeFileSync(location,disk)
+ const retry=open(),rename=fs.renameSync
+ try{
+  fs.renameSync=()=>{throw Error('interrupted')}
+  retry.clearSessionIds([sessionId])
+  assert.equal(retry.cacheIssue,'write')
+  assert.equal(fs.readFileSync(location,'utf8'),disk)
+  assert.equal(fs.readdirSync(profile).some(x=>x.endsWith('.tmp')),false)
+ }finally{fs.renameSync=rename}
+ retry.flush()
+ assert.equal(retry.cacheIssue,undefined)
+ assert.equal(open().get(sessionId),undefined)
+ retry.dispose()
+ fs.writeFileSync(location,disk)
+ console.log('PASS read grant independent of generation, revocation, damaged file, interrupted commit and clear retry')
+}
 const overflow=open()
 const beforeOverflow=overflow.get(sessionId)
 overflow.put(sessionId,state,[{...beforeOverflow.readings[0],lines:[{...beforeOverflow.readings[0].lines[0],text:'文'.repeat(23*1024*1024)}]}])
@@ -144,10 +183,22 @@ const replacement=mod.exports.mergeReadingArchive(archived,later.rows)
 assert.equal(replacement.length,1)
 assert.equal(replacement[0].anchor,archived[0].anchor)
 assert.equal(later.rows.length,1)
-const saved=retainedReadings(cache,later.state,'demo')
+const saved=retainedReadings({...cache,readings:later.rows},later.state)
 assert.equal(saved[0].turnId,turn1.turnId)
 assert.equal(saved[0].lines[0].text,response.lines[0].text)
-assert.equal(retainedReadings(cache,later.state,'other').length,0)
+assert.equal(retainedReadings({...cache,sessionId:'other'},later.state),undefined)
+{
+const source=later.rows[0],original=source.lines[0]
+const alternate={...source,route:'other',lines:[{...original,text:'新版本'},{...original,text:'补充说明'}]}
+const priorRoute={...source,lines:[original,{...original,kind:'finding',text:'早期发现'}]}
+const combined=retainedReadings({sessionId,readings:[priorRoute,alternate]},later.state)
+assert.equal(combined.length,1)
+assert.deepEqual(combined[0].lines.map(l=>l.text),['新版本','补充说明','早期发现'])
+assert.equal(combined[0].lines.at(-1).historyOnly,true)
+assert.equal(retainedReadings({sessionId,readings:[{...source,goalSeq:-1}]},later.state).length,0)
+assert.equal(retainedReadings({sessionId,readings:[{...source,through:later.state.latestSeq+1}]},later.state).length,0)
+console.log('PASS cross-model history, same-source replacement and turn boundaries')
+}
 assert.equal(replay(cache,true).rows.length,0)
 assert.equal(readingReplay(cache,'another').restore(state).length,0)
 restarted.setPreferences({...db.preferences,cacheRetention:'memory_only'})

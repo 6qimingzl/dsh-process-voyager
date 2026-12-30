@@ -13,7 +13,8 @@ export function indexBriefEvidence(journey:SessionJourney,turnId?:string):BriefE
  let complete=true
  for(const u of turn.units){if(units.has(u.unitId))ambiguous.add(u.unitId);units.add(u.unitId)
   const ids=u.toolCallIds??[],actual=(u.tools??[]).map(t=>t.toolCallId)
-  if(new Set(ids).size!==ids.length||ids.some(id=>!actual.includes(id))||actual.some(id=>!ids.includes(id)))complete=false
+  const declared=new Set(ids)
+  if(declared.size!==ids.length||actual.length!==ids.length||actual.some(id=>!declared.has(id)))complete=false
   for(const tool of u.tools??[]){const list=calls.get(tool.toolCallId)??[];list.push({unitId:u.unitId,tool});calls.set(tool.toolCallId,list)
    if(tool.sessionId!==journey.sessionId||tool.turnId!==turn.turnId)ambiguous.add(u.unitId)}}
  for(const id of ambiguous)units.delete(id)

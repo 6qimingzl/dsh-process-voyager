@@ -6,14 +6,14 @@ export type AIControlState = ReturnType<typeof interpretationControlState>
 type Context = Pick<SnapshotResponse,'preferences' | 'journey' | 'hasAiConfig' | 'modelStatus' | 'preferenceScope' | 'usageReport' | 'budgetAdmission' | 'routePause' | 'routePauses' | 'hostCapabilityWarning' | 'participationDecision'>
 const copy = {
   menuName:['打开 AI 解读菜单，不会调用模型','Open AI insights menu without calling a model'],overview:['打开全景图，保留当前筛选和选择','Open the overview without changing the filters or selection'],progress:['最新进展','Current progress'],earlier:['此前的解读已过期','Earlier insight is out of date'],context:['仅供参考，以当前记录为准','Background only; check the current record'],
-  routeConfirm:['此路线待确认','Route confirmation needed'],routeConfirmDetail:['请在显示与概括菜单中确认模型和预算。','Full participation is selected, but the current model route is unconfirmed. No full-participation requests will be sent. Review the route and budget, then confirm.'],
+  routeConfirm:['请确认概括模型','Route confirmation needed'],routeConfirmDetail:['请在显示与概括菜单中确认模型和预算。','Full participation is selected, but the current model route is unconfirmed. No full-participation requests will be sent. Review the route and budget, then confirm.'],
   localOnly:['本地整理','Local only'],localOnlyDetail:['仅在设备上整理记录，不调用任何插件 AI 模型。已发请求仍可能计费。','Organize records on this device only. No plugin model calls; already sent requests may still incur charges.'],
   name:['AI 解读','AI insights'], ready:['按需生成','On demand'], paused:['已暂停','Paused'], closed:['已关闭','Off'], consent:['未授权','Not authorized'],
   running:['正在生成','Generating'], budget:['达到用量上限','Usage limit reached'], safety:['新请求受限','Requests on hold'], route:['概括已暂停','Summaries on hold'],
   noModel:['未选择模型','No model selected'], unavailable:['模型不可用','Model unavailable'], required:['模型需验证','Model needs a check'], unknown:['待检查','Not checked'],auto:['等待新进展','Awaiting progress'],
   profileHidden:['全局已关闭','Off for all chats'], profilePaused:['全局已暂停','Paused for all chats'],
   combined:['以后重新显示，仍不会生成新解读。','Showing insights again will not resume generation.'],
-  consentDetail:['尚未允许插件调用模型。查看授权范围不会开启解读。','The plugin has no permission to call a model. Reviewing access does not grant it.'],
+  consentDetail:['尚未允许插件调用模型。了解 AI 概括不会开启解读。','The plugin has no permission to call a model. Reviewing access does not grant it.'],
   profileHiddenDetail:['全局设置已关闭解读，此处不能重新显示。','Insights are off for all chats. This chat cannot turn them on.'],
   profilePausedDetail:['全局设置已暂停生成，此处不能恢复。','Generation is paused for all chats. This chat cannot resume it.'],
   budgetDetail:['已达到用量上限，不再发出新请求。','The usage limit was reached. New requests are on hold.'],
@@ -37,7 +37,7 @@ const copy = {
   readonly:['当前无法修改设置。请稍后重试。','Settings are read-only right now. Try again later.'],
   localScope:['仅影响这个会话的解读，不会暂停 DSH 主任务。','Only this chat’s insights change. The DSH task keeps running.'],
   menuFree:['打开菜单不产生用量','No charge to view'],
-  about:['查看授权范围','Review access'], aboutDetail:['先了解会传输什么、可能产生哪些费用；不会自动授权。','Review what may be sent and when charges may apply. This does not grant access.'],
+  about:['了解 AI 概括','About AI summaries'], aboutDetail:['先了解会传输什么、可能产生哪些费用；不会自动授权。','Review what may be sent and when charges may apply. This does not grant access.'],
   hide:['关闭 AI 解读','Turn off AI insights'], hideDetail:['隐藏已有解读，不再生成新的；不会删除已保存的记录。','Hide existing insights and stop new ones without deleting saved records.'],
   show:['重新显示 AI 解读','Show AI insights again'], showPaused:['重新显示已有解读','Show saved insights'], showPausedDetail:['只显示仍有权查看的内容；生成保持暂停。','Show available insights you may still view. Generation stays paused.'],
   showBlocked:['只恢复显示；其他限制解除后，按需生成仍可能计费。','Show available insights again. Other limits still apply; future generation may incur charges.'],
@@ -49,7 +49,7 @@ const copy = {
   unpauseBlocked:['只取消本会话的暂停；其他限制解除后，按需生成可能计费。','Only this chat’s pause is removed. Other limits still apply; future requests may incur charges.'],
   save:['正在保存设置…','Saving…'], close:['收起菜单','Close menu'], settings:['查看相关设置','Review settings'], retry:['未能确认更改，请核对当前设置再重试。','The change was not confirmed. Check the current settings before retrying.'],
   refresh:['暂未确认更改，请核对当前显示的状态。','Change not yet confirmed. Check the state shown here.'],
-  permissionRibbon:['首次使用不会调用模型。','No model is called before you grant access.'],
+  permissionRibbon:['可直接查看操作，AI 概括需授权。','Browse actions now. AI summaries need consent.'],
 } as const
 export type CopyKey = keyof typeof copy
 export function stoppedBudgetText(reason:unknown):CopyKey {

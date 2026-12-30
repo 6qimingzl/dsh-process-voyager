@@ -1,5 +1,6 @@
 import {displayLevel} from '../core/displayLevels.ts'
 import fs from 'node:fs'
+import {randomUUID} from 'node:crypto'
 import {snapshotCacheMetadata} from '../core/cacheWitness.ts'
 import { normalizeSummaryModel } from './modelRoutes.ts'
 import path from 'node:path'
@@ -16,6 +17,7 @@ export const TTL_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 export const TTL_MAX_BYTES = 20 * 1024 * 1024
 
 interface StateFile {
+  checkpoint?:string
   version: 1
   // Independent of the rebuildable timeline schema. Older inline readings
   // are imported on load and migrated on the next atomic state write.
@@ -84,7 +86,7 @@ export function validatePreferences(value: unknown): PluginPreferences {
 
 /**
  * Plugin-owned storage. It never writes into DSH's session files or profile.
- * Disk writes are debounced by 3s; failures degrade to memory-only silently.
+ * Disk writes are debounced by 3s; failures leave the last committed file intact.
  */
 export class PluginStorage {
   summaryChangedAt=0;legacyCachePreserved=false
@@ -95,7 +97,17 @@ export class PluginStorage {
   sessions: Record<string, CachedJourney> = {}
   lastError?: string
   degraded = false
+  private unreadable=false
+  get cacheIssue(){return this.unreadable?'read' as const:this.degraded?'write' as const:undefined}
   private timer: ReturnType<typeof setTimeout> | undefined
+  // One atomic delta for the continuously active session. A change of owner,
+  // retention policy or session set commits a new complete checkpoint.
+  private checkpoint?:string
+  private deltaId?:string
+  private changedId?:string
+  private checkpointSize=0
+  private checkpointSizes=new Map<string,number>()
+  private get deltaFile(){return this.file+'.session'}
   private dirty = false
   readonly debounceMs: number
 
@@ -109,7 +121,9 @@ export class PluginStorage {
   /** Bind before production reads. Legacy unscoped state.json is never read or migrated. */
   bindProfile(dir:string|undefined,guard:()=>boolean,onClose:()=>void){
     if(this.timer)clearTimeout(this.timer);this.timer=undefined;this.dirty=false;this.preferences={...DEFAULT_PREFERENCES};this.sessions={};this.summaryChangedAt=0;this.degraded=false;this.lastError=undefined
-    this.memory=!dir;this.guard=guard;this.onClose=onClose;this.file=path.join(dir??this.dataDir,'journey-state-112.json')
+    this.checkpoint=undefined;this.deltaId=undefined;this.changedId=undefined
+    this.checkpointSizes.clear()
+    this.unreadable=false;this.memory=!dir;this.guard=guard;this.onClose=onClose;this.file=path.join(dir??this.dataDir,'journey-state-112.json')
     // Unscoped data is never loaded. Its mere existence is not a profile
     // retention choice. A stored profile preference still overrides the default.
     this.legacyCachePreserved=fs.existsSync(path.join(this.dataDir,'state.json'))
@@ -122,7 +136,15 @@ export class PluginStorage {
     try {
       if (!fs.existsSync(this.file)) return
       if(this.guard){const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.size>SCOPED_STATE_MAX_BYTES)throw Error('invalid scoped cache')}
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<StateFile>
+      const data=fs.readFileSync(this.file)
+      const raw = JSON.parse(data.toString('utf8')) as Partial<StateFile>
+      if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.version!==undefined&&raw.version!==1||
+         raw.sessions!==undefined&&(!raw.sessions||typeof raw.sessions!=='object'||Array.isArray(raw.sessions))||
+         raw.readingArchive!==undefined&&(raw.readingArchive?.version!==1||!raw.readingArchive.sessions||
+         typeof raw.readingArchive.sessions!=='object'||Array.isArray(raw.readingArchive.sessions)))throw Error('unreadable cache format')
+      this.unreadable=false
+      this.checkpointSize=data.length
+      this.checkpoint=typeof raw.checkpoint==='string'?raw.checkpoint:undefined
       this.summaryChangedAt=Number.isSafeInteger(raw.summaryChangedAt)?Number(raw.summaryChangedAt):0
       this.preferences = validatePreferences(raw.preferences)
         // A corrupted explicit strategy is not permission to fall through to model calls.
@@ -137,18 +159,34 @@ export class PluginStorage {
       this.lastError = undefined
       if (this.preferences.cacheRetention === 'memory_only') { this.sessions = {}; return }
       const sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {}
-      this.sessions = {}
+      this.sessions = Object.create(null)
       const archive=raw.readingArchive?.version===1?raw.readingArchive.sessions:{}
-      for (const [id, recorded] of Object.entries(sessions)) {
-        if (!recorded || typeof recorded !== 'object') continue
-        if (recorded.sessionId !== id) continue
-        const readings=archive?.[id]??recorded.readings
-        const compatible=recorded.schemaVersion===SCHEMA_VERSION&&Array.isArray(recorded.turns)
-        if(compatible)this.sessions[id]=recorded
-        else if(Array.isArray(readings)&&readings.length)this.sessions[id]={sessionId:id,schemaVersion:SCHEMA_VERSION,turns:[],lastSeenAt:recorded.lastSeenAt}
-        if(this.sessions[id]&&Array.isArray(readings)&&readings.length)this.sessions[id].readings=readings
+      // The timeline is rebuildable. Its absence cannot revoke an independent
+      // archive. The manager will still replay and verify each prefix before use.
+      for(const id of new Set([...Object.keys(sessions),...Object.keys(archive)])){
+        const row=sessions[id]
+        const recorded=row?.sessionId===id?row:undefined
+        const readings=Object.hasOwn(archive,id)?archive[id]:recorded?.readings
+        if(readings!==undefined&&!Array.isArray(readings))throw Error('invalid reading archive')
+        if(recorded?.schemaVersion===SCHEMA_VERSION&&Array.isArray(recorded.turns))this.sessions[id]=recorded
+        else if(readings?.length)this.sessions[id]={sessionId:id,schemaVersion:SCHEMA_VERSION,turns:[],lastSeenAt:recorded?.lastSeenAt}
+        if(this.sessions[id]&&readings?.length)this.sessions[id].readings=readings
+      }
+      if(this.checkpoint&&fs.existsSync(this.deltaFile)){
+        const st=fs.lstatSync(this.deltaFile)
+        if(!st.isFile()||st.isSymbolicLink()||st.size>SCOPED_STATE_MAX_BYTES)throw Error('invalid session checkpoint')
+        const delta=JSON.parse(fs.readFileSync(this.deltaFile,'utf8'))
+        if(delta.checkpoint===this.checkpoint){
+          const entry=delta.session as CachedJourney
+          if(!entry||typeof entry.sessionId!=='string'||!Object.hasOwn(this.sessions,entry.sessionId)||
+             !Array.isArray(entry.turns)||entry.schemaVersion!==SCHEMA_VERSION||
+             entry.readings!==undefined&&!Array.isArray(entry.readings))throw Error('invalid session checkpoint')
+          this.deltaId=entry.sessionId
+          this.sessions[entry.sessionId]=entry
+        }
       }
     } catch (e) {
+      this.unreadable=true
       this.lastError = `load: ${e instanceof Error ? e.message : String(e)}`
       this.degraded = true
       if(this.guard)this.preferences.cacheRetention='memory_only'
@@ -167,7 +205,7 @@ export class PluginStorage {
     if (this.preferences.cacheRetention === 'ttl_count') this.pruneTtl()
     // "memory_only" keeps the runtime cache (fast clear/re-hydrate) but never
     // schedules a disk write; the next flush writes sessions:{} to wipe disk.
-    if (this.preferences.cacheRetention !== 'memory_only') this.schedule()
+    if (this.preferences.cacheRetention !== 'memory_only') this.schedule(this.preferences.cacheRetention==='follow_session'?sessionId:undefined)
   }
 
   remove(sessionId: string): void {
@@ -205,20 +243,8 @@ export class PluginStorage {
       delete this.sessions[id]
       removedSessionIds.push(id)
     }
-    if (removedSessionIds.length > 0) this.schedule()
+    if (removedSessionIds.length > 0) {this.schedule();this.flush()}
     return { removed: removedSessionIds.length, removedSessionIds }
-  }
-
-  orphanCount(existingIds: Set<string>): number {
-    return Object.keys(this.sessions).filter((id) => !existingIds.has(id)).length
-  }
-
-  pruneOrphans(existingIds: Set<string>): number {
-    if(this.guard&&!this.guard())return 0
-    let n = 0
-    for (const id of Object.keys(this.sessions)) if (!existingIds.has(id)) { delete this.sessions[id]; n += 1 }
-    if (n > 0) this.schedule()
-    return n
   }
 
   pruneTtl(now = Date.now()): void {
@@ -244,15 +270,17 @@ export class PluginStorage {
     const normalized = validatePreferences(next)
     this.preferences = normalized
     if (normalized.cacheRetention === 'ttl_count') this.pruneTtl()
-    // Keep the in-memory cache when switching to memory_only; the scheduled
+    // Keep the in-memory cache when switching to memory_only; the immediate
     // flush persists sessions:{} so the disk copy is erased. Switching back
     // from memory_only therefore re-persists the surviving in-memory cache.
     if (normalized.cacheRetention === 'memory_only' && before.cacheRetention === 'memory_only' && !this.dirty) return
     this.schedule()
+    if(normalized.cacheRetention==='memory_only')this.flush()
   }
 
-  schedule(): void {
+  schedule(id?:string): void {
     if(this.memory||this.guard&&!this.guard())return
+    this.changedId=this.dirty&&id!==this.changedId?undefined:id
     this.dirty = true
     if (this.timer) return
     this.timer = setTimeout(() => {
@@ -263,39 +291,85 @@ export class PluginStorage {
     t.unref?.()
   }
 
+  // Each put replaces its session snapshot. Reuse encoded bytes of untouched
+  // sessions while retaining the single atomic, backwards-readable file.
+  private encoded=new WeakMap<CachedJourney,{source:CachedJourney['readings'];timeline:Buffer;archive?:Buffer}>()
+  private snapshotBytes(checkpoint:string,sizes:Map<string,number>){
+    const header=JSON.stringify({version:1,checkpoint,preferences:this.preferences,summaryChangedAt:this.summaryChangedAt||undefined})
+    const timelines:Buffer[]=[],archives:Buffer[]=[]
+    const comma=Buffer.from(',')
+    const add=(parts:Buffer[],value:Buffer)=>{if(parts.length)parts.push(comma);parts.push(value)}
+    if(this.preferences.cacheRetention!=='memory_only'){
+      for(const [id,session] of Object.entries(this.sessions)){
+        let bytes=this.encoded.get(session)
+        if(!bytes||bytes.source!==session.readings){
+          const {readings,...timeline}=session
+          const prefix=JSON.stringify(id)+':'
+          bytes={source:readings,timeline:Buffer.from(prefix+JSON.stringify(timeline)),
+            archive:readings?.length?Buffer.from(prefix+JSON.stringify(readings)):undefined}
+          this.encoded.set(session,bytes)
+        }
+        sizes.set(id,bytes.timeline.length+(bytes.archive?.length??0))
+        add(timelines,bytes.timeline)
+        if(bytes.archive)add(archives,bytes.archive)
+      }
+    }
+    const parts=[Buffer.from(header.slice(0,-1)+',"sessions":{'),...timelines,
+      Buffer.from('},"readingArchive":{"version":1,"sessions":{'),...archives,Buffer.from('}}}')]
+    const size=parts.reduce((n,b)=>n+b.length,0)
+    if(this.guard&&size>SCOPED_STATE_MAX_BYTES)throw Error('scoped cache exceeds 64 MiB')
+    return Buffer.concat(parts,size)
+  }
+
   /** Synchronous flush is intentional: called on unload and when a timer fires. */
   flush(): void {
-    if (!this.dirty||this.memory||this.guard&&!this.guard()) return
-    this.dirty = false
+    if (!this.dirty||this.memory||this.unreadable||this.guard&&!this.guard()) return
+    let pending:string|undefined
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined }
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true })
-      const state: StateFile = {
-        version: 1, preferences: this.preferences, ...(this.summaryChangedAt?{summaryChangedAt:this.summaryChangedAt}:{}),
-        sessions:{},readingArchive:{version:1,sessions:{}},
+      const id=this.changedId,session=id&&this.sessions[id]
+      const delta=!!(this.guard&&this.checkpoint&&id&&session&&this.checkpointSizes.has(id)&&
+        this.checkpointSizes.size>1&&(!this.deltaId||this.deltaId===id))
+      const checkpoint=delta?this.checkpoint!:randomUUID()
+      const sizes=new Map<string,number>()
+      const data=delta?Buffer.from(JSON.stringify({checkpoint,session})):this.snapshotBytes(checkpoint,sizes)
+      if(delta&&this.checkpointSize-this.checkpointSizes.get(id!)!+data.length>SCOPED_STATE_MAX_BYTES)
+        throw Error('scoped cache exceeds 64 MiB')
+      const destination=delta?this.deltaFile:this.file
+      const tmp = `${destination}.${randomUUID()}.tmp`
+      const fd=fs.openSync(tmp,'wx',0o600)
+      pending=tmp
+      try{fs.writeFileSync(fd,data);fs.fsyncSync(fd)}finally{fs.closeSync(fd)}
+      fs.renameSync(tmp,destination)
+      pending=undefined
+      if(delta)this.deltaId=id
+      else{
+        this.checkpoint=checkpoint
+        this.checkpointSize=data.length
+        this.checkpointSizes=sizes
+        this.deltaId=undefined
+        // The new checkpoint already invalidates the old delta, including
+        // after a crash between rename and unlink.
+        if(this.guard&&fs.existsSync(this.deltaFile))fs.unlinkSync(this.deltaFile)
       }
-      if(this.preferences.cacheRetention!=='memory_only'){
-        for(const [id,{readings,...journey}] of Object.entries(this.sessions)){
-          state.sessions[id]=journey
-          if(readings?.length)state.readingArchive!.sessions[id]=readings
-        }
-      }
-      const tmp = `${this.file}.${process.pid}.tmp`
-      // Only replace the last readable snapshot with one we can reload.
-      const data = JSON.stringify(state)
-      if (this.guard && Buffer.byteLength(data) > SCOPED_STATE_MAX_BYTES) throw Error('scoped cache exceeds 64 MiB')
-      fs.writeFileSync(tmp, data, 'utf8')
-      fs.renameSync(tmp, this.file)
+      this.changedId=undefined
+      this.dirty=false
       this.degraded = false
       this.lastError = undefined
     } catch (e) {
       this.degraded = true
       this.lastError = `flush: ${e instanceof Error ? e.message : String(e)}`
+    } finally {
+      // Delete only the private file opened by this attempt. A failed commit
+      // stays dirty for the next normal flush, including orderly shutdown.
+      if(pending)try{fs.unlinkSync(pending)}catch{/* original failure remains visible */}
     }
   }
 
   dispose(): void {
     if (this.timer) { clearTimeout(this.timer); this.timer = undefined }
+    if(this.deltaId||this.dirty){this.dirty=true;this.changedId=undefined}
     this.flush();this.onClose?.()
   }
 }

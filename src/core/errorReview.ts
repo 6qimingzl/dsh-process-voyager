@@ -46,6 +46,7 @@ export interface ErrorReviewItem {
   turnIndex: number
   turnId: string
   kind: 'tool_error' | 'failed_edit'
+  unconfirmedEdit?:boolean
   /** Separate from protocol errors, still exactly one review item. */
   operationFailure?: OperationFailure
   /** Failed call id (for direct evidence drawer jump); absent only when the source call is not available. */
@@ -346,6 +347,7 @@ interface DraftItem {
   ledger: TurnRecoveryLedgerItem
   unit: IntentUnit | undefined
   kind: 'tool_error' | 'failed_edit'
+  unconfirmedEdit?:boolean
   /** Separate from protocol errors, still exactly one review item. */
   operationFailure?: OperationFailure
   callId: string
@@ -505,7 +507,7 @@ function buildDrafts(turn: TurnJourney, ledger: TurnRecoveryLedger, options: Err
       reason = [countPart, confirm].filter(Boolean).join(' · ')
     }
     drafts.push({
-      ledger: li, unit, kind, callId, actionLabel, target,
+      ledger: li, unit, kind, callId, actionLabel, target,unconfirmedEdit:!isFailed,
       targetCount: totalTargets,
       baseTitle, reason, recovery, evidenceToolCallIds,
       ...(evidence ? { evidence } : {}),
@@ -553,6 +555,7 @@ function finalizeItems(turn: TurnJourney, drafts: DraftItem[], options: ErrorRev
       turnIndex,
       turnId,
       kind: d.kind,
+      ...(d.unconfirmedEdit?{unconfirmedEdit:true}:{}),
       ...(d.operationFailure?{operationFailure:d.operationFailure}:{}),
       ...(d.callId ? { toolCallId: d.callId } : {}),
       actionLabel: d.actionLabel,
@@ -707,4 +710,16 @@ export function errorReviewCountsOf(items: ReadonlyArray<ErrorReviewItem>, hits 
 export function errorReviewHeadingForItems(items: ReadonlyArray<ErrorReviewItem>): string {
   const counts = errorReviewCountsOf(items, items.length > 0 ? 1 : 0)
   return errorReviewHeading(counts)
+}
+
+export function reviewStatusLabel(items:readonly ErrorReviewItem[]|undefined,en:boolean){
+ if(!items?.length)return ''
+ let failed=0,unknown=0,recovered=0
+ for(const item of items){
+  if(item.recovery==='recovered')recovered++
+  else if(item.unconfirmedEdit)unknown++
+  else failed++
+ }
+ return [failed&&(en?'Failed ':'失败 ')+failed,unknown&&(en?'Unconfirmed ':'待核对 ')+unknown,
+   recovered&&(en?'Recovered ':'已恢复 ')+recovered].filter(Boolean).join(' · ')
 }

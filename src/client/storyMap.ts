@@ -2,10 +2,10 @@ import type {OutlineEntry} from '../core/story/taskOutline.ts'
 import * as React from 'react'
 import {getAuthenticatedStoryNotes} from '../core/summarizer/semanticRequest.ts'
 import {activityHeading} from '../core/story/activity.ts'
-import {operationRecordIndex,projectStoryOperations,type OperationRecordIndex} from '../core/story/operationRecords.ts'
+import {operationStateLabel,operationRecordIndex,projectStoryOperations,type OperationRecordIndex} from '../core/story/operationRecords.ts'
 import type {SnapshotResponse,TurnJourney} from '../core/types.ts'
 import {type StoryIndex, type StoryCall} from '../core/story/stages.ts'
-import type {Reading, StoryLine} from '../core/story/reading.ts'
+import {fullLead,relatedSteps,stageRouteLead,type Chapter,type Reading,type StoryLine} from '../core/story/reading.ts'
 import type {FishboneNode} from '../core/fishbone.ts'
 import type {TurnScope,TurnRef} from '../core/turnScope.ts'
 import {projectStory,projectSavedStory,useStoryPreview,useStoryStructure} from './storyPreview.ts'
@@ -96,6 +96,13 @@ export function useStoryMap(s:SnapshotResponse, scope:TurnScope, enabled:boolean
  },[s,scope,selected,active,current,latest,lang,structure])
 }
 
+function storyParent(index:StoryIndex,stage:StoryIndex['stages'][number]|undefined,line:StoryLine){
+ const ref=line.path?.role!=='spine'?line.path?.parentUnit:undefined
+ const parent=ref?index.byUnit.get(ref):undefined
+ if(!parent||!stage||parent.goalSeq!==stage.goalSeq||parent.through>=stage.from)return
+ if(line.closeout||line.sameWorkspace||parent.lane===stage.lane)return parent
+}
+
 /** Chapter membership is the sole source of semantic grouping. Unassigned
  * actions may share a disclosure, not a purpose or a recovery claim. */
 export function storyPaths(m:StoryMap|undefined){
@@ -107,13 +114,12 @@ export function storyPaths(m:StoryMap|undefined){
   const chapters=new Map(reading.chapters.map(c=>[c.id,c]))
   for(const stage of index.stages){
    const lines=chapters.get(stage.id)?.lines??[]
-   const lead=lines.filter(l=>l.origin==='model'&&l.path).sort((a,b)=>Number(!!b.closeout)-Number(!!a.closeout)||b.seq-a.seq)[0]
-   const path=lead?.path
-   if(!path)continue
+   const lead=stageRouteLead(lines),path=lead?.path
+   if(!path||!lead)continue
    const anchor=stage.unitIds[0]
    if(path.role==='spine'){routes.set(anchor,{role:'spine'});continue}
-   const parent=index.byUnit.get(path.parentUnit)
-   if(!parent||parent.goalSeq!==stage.goalSeq||(!lead.closeout&&!lead.sameWorkspace&&parent.lane!==stage.lane)||parent.through>=stage.from)continue
+   const parent=storyParent(index,stage,lead)
+   if(!parent)continue
    const root=parent.unitIds[0]
    // Draw a nested investigation from the same main step as its parent.
    const trunk=routes.get(root)?.parent??root
@@ -174,8 +180,39 @@ export function storyStageLead(lines:readonly StoryLine[]) {
  const proposal=newest(lines.filter(l=>l.interpretation==='model-proposal'&&!verified.some(v=>sameStoryText(v.text,l.text))))
  return {head,change:head&&change&&head.text!==change.text?change:undefined,proposal}
 }
-export function sameStoryText(a:string,b:string){
- return a.normalize('NFC').trim().replace(/\s+/gu,' ')===b.normalize('NFC').trim().replace(/\s+/gu,' ')
+function storyTextKey(text:string){return text.normalize('NFC').trim().replace(/\s+/gu,' ')}
+export function sameStoryText(a:string,b:string){return storyTextKey(a)===storyTextKey(b)}
+
+// Each projection creates a new TurnStory after checking the grants. Index
+// only that snapshot. Visibility is evaluated afresh for every selection.
+function indexTurn(v:TurnStory){
+ const byStage=new Map<string,Chapter>(),byUnit=new Map<string,Chapter>(),order=new Map<Chapter,number>()
+ v.reading.chapters.forEach((chapter,i)=>{
+  order.set(chapter,i)
+  byStage.set(chapter.id,chapter)
+  for(const id of chapter.evidence)byUnit.set(id,chapter)
+ })
+ const texts=new Set<string>(),updates=new Map<string,StoryLine>()
+ for(const note of v.reading.turnHistory){
+  texts.add(storyTextKey(note.text))
+  const id=v.updateOwners?.get(note.seq)
+  if(id&&(!updates.has(id)||updates.get(id)!.seq<note.seq))updates.set(id,note)
+ }
+ return {byStage,byUnit,order,texts,updates}
+}
+const turnIndexes=new WeakMap<TurnStory,ReturnType<typeof indexTurn>>()
+function turnIndex(v:TurnStory){
+ let lookup=turnIndexes.get(v)
+ if(!lookup){lookup=indexTurn(v);turnIndexes.set(v,lookup)}
+ return lookup
+}
+export function nodeChapters(v:TurnStory,ids:ReadonlySet<string>,anchorsOnly=false){
+ const {byUnit,order}=turnIndex(v),matches=new Set<Chapter>()
+ for(const id of ids){
+  const c=byUnit.get(id)
+  if(c&&(!anchorsOnly||c.evidence[0]===id))matches.add(c)
+ }
+ return [...matches].sort((a,b)=>order.get(a)!-order.get(b)!)
 }
 export function storyModelLabel(l:StoryLine,lang:StoryMapLang){
  return l.origin!=='model'?'':l.interpretation==='source-selected'?(lang==='en'?'AI selection · Public update':'AI选编·公开说明'):(lang==='en'?'AI interpretation':'AI解读')
@@ -192,36 +229,104 @@ export function storyNodeText(v:TurnStory|undefined,n:FishboneNode|undefined,sho
  for(const id of n.unitIds){
   const stage=v.index.byUnit.get(id)
   if(!stage||stage.unitIds[0]!==id)continue
-  const chapter=v.reading.chapters.find(c=>c.id===stage.id)
+  const chapter=turnIndex(v).byStage.get(stage.id)
   const line=storyStageLead(chapter?.lines.filter(l=>l.unitIds.some(x=>ids.has(x))&&l.unitIds.every(x=>shown.has(x)))??[]).head
   if(line)return line.heading??(line.origin==='model'&&line.interpretation==='source-selected'?undefined:storyReadingText(line,lang))
  }
 }
 // Map titles come from the admitted outline. Literal chat notes remain
 // available in the inspector. A later note must not displace a useful title.
-export function storyNodeProposal(v:TurnStory|undefined,n:FishboneNode|undefined,shown:ReadonlySet<string>){
- if(!v||v.entries||!n||n.kind!=='unit')return
+function nodeReadings(v:TurnStory|undefined,n:FishboneNode|undefined,shown:ReadonlySet<string>){
+ if(!v||v.entries||!n||n.kind!=='unit')return []
  const ids=new Set(n.unitIds)
- const candidates=v.reading.chapters.filter(c=>ids.has(c.evidence[0]))
-   .flatMap(c=>c.lines.filter(l=>l.origin==='model'&&within(l,shown)))
-   .sort((a,b)=>Number(!!a.historyOnly)-Number(!!b.historyOnly)||b.seq-a.seq)
- return candidates.find(l=>l.heading)??candidates.find(l=>l.interpretation==='model-proposal')
+ return nodeChapters(v,ids,true)
+   .flatMap(c=>c.lines.filter(l=>within(l,shown)))
+}
+export function storyNodeProposal(v:TurnStory|undefined,n:FishboneNode|undefined,shown:ReadonlySet<string>){
+ return fullLead(nodeReadings(v,n,shown))
+}
+
+// Same authorized siblings as the phase reader. Retain order and evidence
+// boundaries even when a single card represents several adjacent units.
+function storyChildren(v:TurnStory|undefined,n:FishboneNode,shown:ReadonlySet<string>){
+ const lines=nodeReadings(v,n,shown)
+ const primary=fullLead(lines)
+ return primary?relatedSteps(lines,primary):[]
+}
+
+export function storySubsteps(v:TurnStory|undefined,n:FishboneNode,shown:ReadonlySet<string>){
+ return storyChildren(v,n,shown).map(line=>line.heading!)
+}
+
+export function storyBranchRole(line:StoryLine){
+ const role=line.path?.role
+ return role&&role!=='spine'?role:undefined
+}
+
+// A chapter owns its records. A contribution can refer to a different
+// chapter without transferring those records or changing the whole chapter.
+export function storyForks(stories:StoryMap|undefined,visible:readonly FishboneNode[],hits:ReadonlySet<string>){
+ const forks=new Map<string,{node:FishboneNode;owner:string;line:StoryLine}>()
+ const inline=new Map<string,string[]>()
+ if(!stories)return {forks,inline}
+ const units=visible.filter(n=>n.kind==='unit'&&hits.has(n.id))
+ const shown=storyVisibleUnits(units)
+ const anchors=new Map<number,Map<string,FishboneNode>>()
+ for(const n of units)if(!n.isBranch){
+  const turn=anchors.get(n.turnIndex)??new Map<string,FishboneNode>()
+  for(const id of n.unitIds)turn.set(id,n)
+  anchors.set(n.turnIndex,turn)
+ }
+ for(const n of units){
+  const v=stories.get(n.turnIndex)
+  if(!v||v.entries)continue
+  const titles:string[]=[]
+  inline.set(n.id,titles)
+  for(const [i,line] of storyChildren(v,n,storyUnitsAt(shown,n.turnIndex)).entries()){
+   const role=storyBranchRole(line)
+   const ref=line.path?.role!=='spine'?line.path?.parentUnit:undefined
+   if(!role||n.isBranch){titles.push(line.heading!);continue}
+   const parent=ref?anchors.get(n.turnIndex)?.get(ref):n
+   const stage=ref?v.index.byUnit.get(n.unitIds.find(id=>line.unitIds.includes(id)&&id!==ref)??n.unitIds[0]):undefined
+   if(!parent||ref&&!storyParent(v.index,stage,line)){
+    titles.push(line.heading!)
+    continue
+   }
+   const id='fork:'+n.id+':'+line.seq+':'+i
+   // Layout only. Selection and evidence always resolve to the original owner.
+   const node:FishboneNode={...n,id,role,isBranch:true,attachTo:parent.id,
+     attachmentOrigin:ref?'ai-reference':'layout',unitIds:[],tools:[],title:line.heading!}
+   forks.set(id,{node,owner:n.id,line})
+  }
+ }
+ return {forks,inline}
+}
+
+// A stage is a conclusion. A timeline orders its contributions by the event
+// they describe, including earlier work cited by a later summary.
+export function storyTimeline(v:TurnStory|undefined,n:FishboneNode,shown:ReadonlySet<string>,en:boolean){
+ const lines=nodeReadings(v,n,shown)
+ const lead=fullLead(lines)
+ if(!lead)return []
+ return [lead,...relatedSteps(lines,lead)].map(line=>{
+   const seq=line.focusSeq??line.seq
+   const ref=line.sourceRefs?.find(r=>r.seq===seq)
+   const op=ref?.callId?v?.actions?.byCall.get(ref.callId):undefined
+   return {seq,branch:storyBranchRole(line),title:line.heading||line.text,action:op?.heading,
+     state:op?operationStateLabel(op,en):undefined,failed:op?.state==='failed'}
+ }).sort((a,b)=>a.seq-b.seq)
 }
 
 export function storyStepTitle(v:TurnStory|undefined,n:FishboneNode,shown:ReadonlySet<string>,level:string){
- const line=storyNodeProposal(v,n,shown)
- if(!line)return
- if(!line.heading)return line.text
- if(level==='high'||level==='extreme'||!v)return line.heading
- // The title names the decision. The next line explains what changed.
- // Never reuse a literal public quote as the explanation.
- const ids=new Set(n.unitIds)
- const headings=level==='low'?v.reading.chapters.filter(c=>ids.has(c.evidence[0])).flatMap(c=>c.lines)
-  .filter(l=>l.origin==='model'&&l.heading&&within(l,shown)&&!l.historyOnly)
-  .sort((a,b)=>a.seq-b.seq).map(l=>l.heading!):[]
- const title=[...new Set([...headings,line.heading])].join(' · ')
+ const lines=nodeReadings(v,n,shown)
+ const line=fullLead(lines)
+ if(!line||!v)return
+ if(!line.heading)return line.interpretation==='model-proposal'?line.text:undefined
+ if(level==='high'||level==='extreme')return line.heading
+
+ const title=line.heading
  const quote=line.interpretation==='source-selected'||line.sourceNotes?.some(note=>sameStoryText(note.text,line.text))||
-   v.reading.turnHistory.some(note=>sameStoryText(note.text,line.text))
+   turnIndex(v).texts.has(storyTextKey(line.text))
  return quote?title:title+'\n'+line.text
 }
 /** A plain source address alone cannot mint public text. These quotes already
@@ -245,8 +350,13 @@ export function storyPublicSources(v:TurnStory,l:StoryLine):StoryLine[]{
 export function storyNodeUpdate(v:TurnStory|undefined,n:FishboneNode|undefined,shown:ReadonlySet<string>){
  if(v?.entries)return
  if(!v?.updateOwners?.size||!n||n.kind!=='unit')return
- const own=new Set(n.unitIds)
- return v.reading.turnHistory.filter(l=>{const id=v.updateOwners?.get(l.seq);return !!id&&own.has(id)&&shown.has(id)}).sort((a,b)=>b.seq-a.seq)[0]
+ const {updates}=turnIndex(v)
+ let latest:StoryLine|undefined
+ for(const id of n.unitIds){
+  const note=updates.get(id)
+  if(note&&shown.has(id)&&(!latest||note.seq>latest.seq))latest=note
+ }
+ return latest
 }
 export function within(line:StoryLine, visible:ReadonlySet<string>){
  return !!line.unitIds.length && line.unitIds.every(id=>visible.has(id))

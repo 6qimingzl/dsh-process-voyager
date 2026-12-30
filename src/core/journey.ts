@@ -661,7 +661,7 @@ export class JourneyBuilder {
   // model through committedVisibleProgressForUnit. Never cached or exported.
   private visibleSteps = new Map<string, { seq:number; text:string }>()
   // Separate exact citation index for semantic v2; old excerpt bytes are unchanged.
-  private pendingNoteLink?:{seq:number;call:string;name:string}
+  private pendingNoteLink?:{seq:number;calls:ReadonlyMap<string,string>}
   private memberIndex?:MemberIndex
   #presentedMaterials?:PresentedMaterials
   get roster(){return this.memberIndex??=new MemberIndex(this.sessionId)}
@@ -871,6 +871,18 @@ export class JourneyBuilder {
       type==='assistant/message'?[scalar(msg?.id),Array.isArray(detail)?detail[4]:null]:detail
     this.readingPrefix.add([...base,source])
   }
+  // A job settlement owns the terminal state. A tool result owns the
+  // permitted output facts. Either event may arrive first.
+  private mergeCommandReceipt(result:ToolCommandReceipt|undefined,job:ToolCommandReceipt|undefined){
+    if(!job?.settledSeq)return result
+    if(!result)return job
+    if(!job.terminalMarker&&!job.jobFailure)return {...result,settledSeq:job.settledSeq}
+    const {terminal,terminalMarker,exitCode,signal,cancelled,stopped,jobFailure,settledSeq}=job
+    const conflict=typeof exitCode==='number'&&typeof result.exitCode==='number'&&result.exitCode!==exitCode
+    if(conflict)return {terminal:'none' as const,terminalMarker:false,settledSeq,conflictingExit:true}
+    return {...result,terminal,terminalMarker,exitCode,signal,cancelled,stopped,jobFailure,settledSeq,
+      background:undefined,timedOut:undefined,noStart:undefined}
+  }
   /** Recompute bounded approval facts on tools strictly from exact callId matches.
    * Decisions without a matching ask id, or asks without a matching tool call, stay unlinked. */
   private syncApprovalFacts(): void {
@@ -937,7 +949,7 @@ export class JourneyBuilder {
     // P022: keep the authoritative terminal event position so a background
     // job that settles during an away window is attributed to that window,
     // while a pre-leave pending job remains a current wait until then.
-    tool.commandReceipt = seq > 0 ? { ...next, settledSeq: seq } : next
+    tool.commandReceipt = seq > 0 ? this.mergeCommandReceipt(prev,{ ...next, settledSeq: seq }) : next
   }
   cacheFactWitness():string|undefined {return this.factPrefix.peek()}
   readingWitness():string|undefined {return this.readingPrefix.peek()?.replace('public-facts-v1:','story-events-v1:')}
@@ -1302,7 +1314,7 @@ export class JourneyBuilder {
     // belongs to that same step. Move its proof with the step, never across
     // a receipt, a duplicate step, or a turn boundary.
     const link=this.pendingNoteLink
-    if(moveCurrentStep&&linked&&link&&link.seq===seq-1&&link.call===linked.id&&link.name===linked.name&&old&&stepKey&&this.currentStepKey===stepKey&&old.turnId===turn.turnId){
+    if(moveCurrentStep&&linked&&link&&link.seq===seq-1&&link.calls.get(linked.id)===linked.name&&old&&stepKey&&this.currentStepKey===stepKey&&old.turnId===turn.turnId){
       const n=this.semanticNotes.get(stepKey),source=n&&this.sourceMeta.get(n)
       if(n&&source&&n.seq===seq-1&&n.unitId===old.unitId&&n.turnId===unit.turnId&&
          n.sessionId===this.sessionId&&source.stepSeq<n.seq&&source.goalSeq===turn.publicUserGoal?.seq&&
@@ -2111,8 +2123,15 @@ export class JourneyBuilder {
         const visible = publicEnvelope?visibleTextOfContent(content):''
         const hadToolCalls = publicEnvelope&&hasToolCallContent(content,m)
         const named=hadToolCalls&&Array.isArray(content)?content.filter((b:any)=>b?.type==='tool-call'):[]
-        const link=named.length===1?linkedPublicCall(named[0]):undefined
-        this.pendingNoteLink=link?{seq,...link}:undefined
+        // A single public append can start a batch. The first actual call
+        // owns the step transition, regardless of the declared call order.
+        const calls=new Map<string,string>()
+        for(const block of named){
+          const link=linkedPublicCall(block)
+          if(!link||calls.has(link.call)){calls.clear();break}
+          calls.set(link.call,link.name)
+        }
+        this.pendingNoteLink=calls.size?{seq,calls}:undefined
         if (hadToolCalls) {
           this.answerToolSeqs.set(turn.turnId, Math.max(this.answerToolSeqs.get(turn.turnId) ?? 0, seq))
           // A message that carries tool calls is intermediate work, never the
@@ -2282,12 +2301,13 @@ export class JourneyBuilder {
         if(tool.intentCategory==='subagent')this.roster.arrive(tool,rawResult,resultText)
         const safeResultText = scrubPrivateTargetsText(resultText)
         const safeArgumentsBrief = tool.argumentsBrief
-        tool.commandReceipt = captureCommandReceipt({
+        const receipt = captureCommandReceipt({
           intentCategory: tool.intentCategory, toolName: tool.toolName, isError: tool.isError,
           text: safeResultText, argumentsBrief: safeArgumentsBrief,
           errorCode: [rawError?.code, rawError?.name].find(v => typeof v === 'string' && v.trim() !== '') as string | undefined,
           errorMessage: [rawError?.reason, rawError?.name, safeResultText].find(v => typeof v === 'string' && v.trim() !== '') as string | undefined,
         })
+        tool.commandReceipt=this.mergeCommandReceipt(receipt,tool.commandReceipt)
         const spec=takeNodeSpec(tool,event,tool.commandReceipt,data.statusOnly===true?rawResult:undefined);if(spec&&tool.commandReceipt)Object.assign(tool.commandReceipt,spec)
         const errorCode = [rawError?.code, rawError?.name].find(v => typeof v === 'string' && v.trim() !== '')
         const safeErrorCode = errorCode ? sanitizeBrief(errorCode, 80) : undefined
@@ -2397,6 +2417,7 @@ export class JourneyBuilder {
         const callId = job?.callId ?? eventCallId
         const tool = callId ? this.toolsById.get(callId) : undefined
         let applied = false
+        if(job&&eventCallId&&job.callId!==eventCallId)break
         if (job) job.settled = true
         // One terminal settlement per job: duplicates/late conflicting statuses never rewrite
         // the first reported outcome. The terminal facts are written back to the original

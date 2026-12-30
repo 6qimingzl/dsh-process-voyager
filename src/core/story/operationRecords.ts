@@ -15,6 +15,7 @@ export interface OperationRecord {
  readonly fileLabel?:string
  readonly closed?:boolean
  readonly state:CommandReceiptDisplayState|undefined
+ readonly conflict?:boolean
  readonly partial:boolean
  readonly interruption?:'timed-out'|'cancelled'|'stopped'|'signalled'
 }
@@ -49,7 +50,7 @@ function fromTool(call:StoryCall,t:ToolActivity,en:boolean,targets:Map<string,st
  const key=localFile&&JSON.stringify([stage.goalSeq,stage.lane,t.targetPath])
  if(key&&!targets.has(key))targets.set(key,call.callId)
  const fileGroup=key?targets.get(key):undefined
- return {call,closed,...(fileGroup?{fileGroup,fileLabel:displaySubject(t)}:{}),heading:t.commandLabel||activityHeading([t],en)||neutral(call,en).heading,state,partial,...(interruption?{interruption}:{})}
+ return {call,closed,...(receipt?.conflictingExit?{conflict:true}:{}),...(fileGroup?{fileGroup,fileLabel:displaySubject(t)}:{}),heading:t.commandLabel||activityHeading([t],en)||neutral(call,en).heading,state,partial,...(interruption?{interruption}:{})}
 }
 function neutral(call:StoryCall,en:boolean):OperationRecord {
  return {call,heading:activityHeading([{intentCategory:call.category}],en)||(en?'Action record':'操作记录'),state:undefined,partial:false}
@@ -98,7 +99,7 @@ export function operationRecordIndex(turn:TurnJourney,index:StoryIndex,en=false)
  * different reader. Raw-only disclosure may use host folds across adjacent
  * selected units; chapter disclosure keeps existing stage boundaries. */
 export function projectStoryOperations(index:StoryIndex,ids:Iterable<string>,records:OperationRecordIndex,
- options:{raw?:boolean;en?:boolean;byFile?:boolean}={}):OperationGroup[]{
+ options:{raw?:boolean;en?:boolean;byFile?:boolean;byStage?:boolean}={}):OperationGroup[]{
  const allowed=new Set(ids),en=options.en??false
  const groups=options.raw?foldedStoryRecords(index,allowed):
    index.stages.flatMap(s=>s.operations.map(g=>g.filter(c=>allowed.has(c.unitId))).filter(g=>g.length))
@@ -117,6 +118,7 @@ export function projectStoryOperations(index:StoryIndex,ids:Iterable<string>,rec
    const adjacent=last&&(last.unitId===first.unitId||options.byFile&&
      positions.get(first.unitId)===positions.get(last.unitId)!+1)
    if(prev&&last&&key&&record(last)?.fileGroup===key&&adjacent&&
+      (!options.byStage||index.byUnit.get(first.unitId)===index.byUnit.get(last.unitId))&&
       (options.byFile||last.stepId===first.stepId&&first.category===last.category)){
      prev.push(...group)
    }else batches.push([...group])
@@ -146,6 +148,9 @@ export function projectStoryOperations(index:StoryIndex,ids:Iterable<string>,rec
 /** Routine returns do not need repeated prose at the first level. Evidence
  * disclosures can identify them as returned without implying task success. */
 export function operationStateLabel(row:OperationRecord,en=false):string{
+ if(row.conflict)return en?'Conflicting exit codes':'退出码不一致'
+ if(row.call.outcome==='edit-unknown'&&row.call.resultSeq!==undefined)return en?'Edit unconfirmed':'修改待核对'
+ if(row.state==='failed'&&row.call.outcome.startsWith('exit-code:'))return (en?'Exit code ':'退出码 ')+row.call.outcome.slice(10)
  if(!row.closed&&row.call.approval==='pending'&&row.call.resultSeq===undefined)return en?'Needs confirmation':'待确认'
  if(row.interruption==='timed-out')return en?'Timed out':'超时'
  if(row.interruption==='cancelled')return en?'Cancelled':'已取消'
@@ -183,3 +188,34 @@ export function operationGroupNotice(group:OperationGroup,en=false):string{
  return notices.filter(([n])=>!!n).map(([n,zh,english])=>(en?english:zh)+(n!>1?' '+n:'')).join(' · ')
 }
 
+
+export function operationStatus(rows:readonly OperationRecord[],en:boolean){
+ let failed=0,unknown=0,pending=0
+ for(const row of rows){
+   if(row.state==='failed'||row.partial)failed++
+   else if(row.call.outcome==='edit-unknown'||row.conflict)unknown++
+   else if(row.state==='pending')pending++
+ }
+ return [failed&&(en?'Failed ':'失败 ')+failed,unknown&&(en?'Unconfirmed ':'待核对 ')+unknown,
+   pending&&(en?'Awaiting ':'待返回 ')+pending].filter(Boolean).join(' · ')
+}
+
+/** Each admitted call has one stage owner, even when a retry refers back
+ * across other work. File runs stay inside that boundary. */
+export function operationSections(index:StoryIndex,records:OperationRecordIndex,en:boolean){
+ const groups=projectStoryOperations(index,index.byUnit.keys(),records,{byStage:true,byFile:true,en})
+ const sections=new Map<string,{id:string;groups:OperationGroup[]}>()
+ for(const group of groups){
+   const id=index.byUnit.get(group.members[0].call.unitId)!.id
+   let section=sections.get(id)
+   if(!section){
+     section={id,groups:[]}
+     sections.set(id,section)
+   }
+   section.groups.push(group)
+ }
+ return [...sections.values()].map(section=>{
+   const rows=section.groups.flatMap(g=>g.members)
+   return {...section,count:rows.length,status:operationStatus(rows,en)}
+ })
+}

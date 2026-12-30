@@ -1,5 +1,5 @@
 import type {StoryIndex} from './stages.ts'
-import type {Reading,StoryLine} from './reading.ts'
+import {fullLead,relatedSteps,type Chapter,type Reading,type StoryLine} from './reading.ts'
 import type {TurnJourney} from '../types.ts'
 import {operationRecordIndex,projectStoryOperations,type OperationGroup} from './operationRecords.ts'
 
@@ -32,4 +32,16 @@ export function taskOutline(index:StoryIndex,reading:Reading,turn:TurnJourney,en
    if(owner)owner.notes.push(line)
  }
  return {index,reading,turn,actions,entries}
+}
+
+// Build from the caller's authorized, filtered chapters. A later report can
+// verify an earlier step without becoming its navigation target.
+export function stageOutline(chapters:readonly Chapter[]){
+ return chapters.flatMap(chapter=>{
+  const line=fullLead(chapter.lines)
+  if(!line)return []
+  const focus=line.sourceRefs?.find(r=>r.seq===(line.focusSeq??line.seq))
+  if(!focus||!chapter.evidence.includes(focus.unitId))return []
+  return [{id:chapter.id,line,focus,steps:relatedSteps(chapter.lines,line)}]
+ }).sort((a,b)=>a.focus.seq-b.focus.seq)
 }

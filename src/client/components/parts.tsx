@@ -109,18 +109,21 @@ export function CopyJourneyButton({ text, label, t, showToast }: { text: string;
   }}>{label}</button>
 }
 
-export function JumpButton({ sessionId, turn, step, seq, callId, label, t, quiet = false, onResult }: { sessionId: string; turn: number; step?: number; seq?: number; callId?:string; label?: string; t: T; quiet?: boolean; onResult?: (ok: boolean) => void }) {
+export function JumpButton({ sessionId, turn, step, seq, callId, quote, label, t, quiet = false, onResult }: { sessionId: string; turn: number; step?: number; seq?: number; callId?:string; quote?:string; label?: string; t: T; quiet?: boolean; onResult?: (ok: boolean) => void }) {
   const [busy, setBusy] = React.useState(false)
   const [failed, setFailed] = React.useState(false)
   const [debug, setDebug] = React.useState('')
   const owner=React.useRef<AbortController|null>(null)
-  React.useLayoutEffect(()=>()=>owner.current?.abort(),[sessionId,turn,seq,callId])
+  React.useLayoutEffect(()=>{
+    setBusy(false);setFailed(false);setDebug('')
+    return ()=>owner.current?.abort()
+  },[sessionId,turn,seq,callId,quote])
   const fmt=(key:string)=>t(key).replace('{n}',String(turn))
   const jump=async(exact:boolean)=>{
     owner.current?.abort()
     const token=owner.current=new AbortController()
     setBusy(true);setFailed(false);setDebug('')
-    const ok=await jumpToTarget(sessionId,{turn,step,seq,callId:exact?callId:undefined},token.signal)
+    const ok=await jumpToTarget(sessionId,{turn,step,seq,callId:exact?callId:undefined,quote:exact?quote:undefined},token.signal)
     if(token.signal.aborted)return
     setBusy(false);setFailed(!ok)
     if(!ok&&!exact)setDebug(jumpDebugInfo())
@@ -128,11 +131,11 @@ export function JumpButton({ sessionId, turn, step, seq, callId, label, t, quiet
   }
   return <span className="dsv-jumpwrap">
     <button type="button" className={`dsv-btn ${quiet ? 'is-quiet' : ''} ${failed ? 'is-jump-failed' : ''}`} disabled={busy} aria-busy={busy||undefined}
-      onClick={e=>{e.stopPropagation();void jump(callId!==undefined)}}
-      title={callId?label:fmt(failed?'p26.jump.retry':'p26.jump.target')}>
-      {busy?t('p26.jump.start'):failed&&callId?t('jump.call.retry'):failed?fmt('p26.jump.retry'):(label??t('jumpChat'))}
+      onClick={e=>{e.stopPropagation();void jump(callId!==undefined||!!quote)}}
+      title={callId||quote?label:fmt(failed?'p26.jump.retry':'p26.jump.target')}>
+      {busy?t('p26.jump.start'):failed&&(callId||quote)?t('jump.call.retry'):failed?fmt('p26.jump.retry'):(label??t('jumpChat'))}
     </button>
-    {failed&&callId?<span className="dsv-jumpfail" role="status">{t('jump.call.missing')}
+    {failed&&(callId||quote)?<span className="dsv-jumpfail" role="status">{quote?t('jump.quote.missing'):t('jump.call.missing')}
       <button className="dsv-btn is-quiet" type="button" onClick={e=>{e.stopPropagation();void jump(false)}}>{fmt('jump.call.turn')}</button>
     </span>:failed?<span className="dsv-jumpfail" role="alert">{fmt('p26.jump.failed')}{debug?<span className="dsv-jumpdebug">（{debug}）</span>:null}</span>:null}
   </span>

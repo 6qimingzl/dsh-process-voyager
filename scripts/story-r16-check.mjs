@@ -5,7 +5,7 @@ const bundle=await build({stdin:{contents:`
  export {interpretationControlState} from './src/client/interpretationControls.ts'
  export {maskLegacyCommandField} from './src/host/commandRead.ts'
  export {buildFishbone,fishbonePathKind} from './src/core/fishbone.ts'
- export {storyPaths,storyMapGroups} from './src/client/storyMap.ts'
+ export {storyPaths,storyMapGroups,storyStepTitle} from './src/client/storyMap.ts'
  export {commandLabel} from './src/core/facts.ts'
  export {operationRecordIndex,operationStateLabel} from './src/core/story/operationRecords.ts'
  export {JourneyBuilder} from './src/core/journey.ts'
@@ -14,9 +14,11 @@ const bundle=await build({stdin:{contents:`
  export {DEFAULT_PREFERENCES} from './src/core/types.ts'
  export {classifyTool} from './src/core/facts.ts'
  export {publicIntent} from './src/core/story/authorSources.ts'
- export {planStoryLive,nativeStoryTargets,nativeStoryBase} from './src/host/storyLive.ts'
+ export {localStoryReview,planStoryLive,nativeStoryTargets,nativeStoryBase} from './src/host/storyLive.ts'
  export {snapshotStoryEvidence} from './src/core/story/stageEvidence.ts'
  export {indexStory} from './src/core/story/stages.ts'
+ export {rememberReading,readingReplay} from './src/host/readingCache.ts'
+ export {stageOutline} from './src/core/story/taskOutline.ts'
  export {readStory} from './src/core/story/reading.ts'
  export {exportReviewedStory,checkStoryDelivery} from './src/core/story/authorDelivery.ts'
  export {attachToolRecoveryIdentity} from './src/core/facts.ts'
@@ -78,6 +80,41 @@ console.log('PASS native command title, separate script names, no private argume
 turn.units.push(all[1]);seq(11)
 all[0].hasUserWait=true
 const selected=request(all[1])
+const pendingCoverage=request(all[1],()=>({...frame(),coveredSources:new Set()}))
+assert.equal(pendingCoverage.request.user,selected.request.user)
+assert.doesNotMatch(pendingCoverage.request.system+pendingCoverage.request.user,/needsReview/)
+// A public account may be summarized without minting a verified receipt.
+{
+ const fromReport=(note,text)=>{
+   const current=()=>({...frame(),generationNotes:id=>lookup(id).map(n=>({...n,text:note}))})
+   const draft=request(all[1],current)
+   return proposed(draft,text,[source(draft).at(-1)],'result')
+ }
+ const report='双人和人机界面测试通过。悔棋时会同时撤回电脑应手。'
+ const reported=(state,origin='reported')=>{
+   const unitId=all[0].unitId
+   const check={commandState:state,operation:'command',returned:true,runner:'node',targets:[],state:'returned'}
+   const evidence={[unitId]:{...factScopeForUnit(all[0]),checks:[check]}}
+   const sources=[{unitId,kind:origin,text:report}]
+   return mod.exports.localStoryReview({evidence},true)({kind:'result',text:'双人和人机界面测试通过。',sources,context:sources,goal})
+ }
+ assert.equal(reported('returned-unknown')?.decision,'interpretation')
+ assert.equal(reported('exit-nonzero'),undefined)
+ assert.equal(reported('unknown','receipt'),undefined)
+ assert.equal(fromReport('界面测试都已通过：方向键按棋盘方向移动。','界面测试都已通过。').trace().modelProposals,1)
+ const reading=fromReport(report,'双人和人机界面测试均已通过。悔棋会同时撤回电脑应手。')
+ assert.equal(reading.trace().modelProposals,1)
+ for(const [note,text] of [
+   ['计划进行界面测试。','界面测试已通过。'],
+   ['如果界面测试通过，就准备发布。','界面测试已通过。'],
+   ['界面测试未通过。','界面测试已通过。'],
+   ['桌面界面测试通过。','手机界面测试通过。'],
+   ['部分界面测试通过。','界面测试全部通过。'],
+   ['20 项测试通过。','21 项测试通过。'],
+   [report,'双人和人机界面测试通过。部署测试通过。'],
+   ['命令退出码为 0。','命令退出码为 0。']
+ ])assert.equal(fromReport(note,text).trace().adopted,0,text)
+}
 const materials=JSON.parse(selected.request.user).evidence
 assert.equal(materials.filter(x=>x.source==='reported').length,2)
 assert.ok(materials.every(x=>!['pending','unknown','returned-unknown'].includes(x.content?.outcome)))
@@ -87,6 +124,55 @@ const result=selected.review(JSON.stringify({lines:[
  {kind:'purpose',title:'核对构图',text:'把实景构图用于入口模型。',role:'support',parentStage:materials.find(r=>r.id===one).stage,refs:[two]}
 ]}),100)
 assert.equal(result.trace().modelLines,2,JSON.stringify(result.trace()))
+// The writer may separate implementation logistics. Only the grounded
+// description belongs to the task summary and the retained projection.
+const design='将按实景把图书馆放在校名石后方，方便从不同角度查看校园入口。'
+const projected=selected.review(JSON.stringify({lines:[
+ {kind:'purpose',title:'设计可旋转的校园入口',text:design,workPlan:'先写页面，再用浏览器验证交互。',role:'spine',focusRef:two,refs:[one,two]}
+]}),100).project(s,frame().index,100)
+assert.equal(projected[0]?.text,design)
+assert.equal(Object.hasOwn(projected[0],'workPlan'),false)
+assert.equal(projected[0].sourceRefs.length,2)
+const byReference=selected.review(JSON.stringify({lines:[
+ {kind:'purpose',title:'核对构图',text:'把实景构图用于入口模型。',role:'support',parentRef:one,refs:[two]}
+]}),100).project(s,frame().index,100)[0]
+assert.deepEqual(byReference.path,{role:'support',parentUnit:all[0].unitId})
+assert.deepEqual(byReference.unitIds,[all[1].unitId])
+// One verification can support different earlier steps without relocating them.
+const owner=new AbortController()
+const placed=selected.review(JSON.stringify({lines:[
+ {kind:'finding',title:'核对校门位置',text:'图书馆位于校名石后方。',role:'spine',focusRef:one,refs:[one,two]},
+ {kind:'change',title:'安排模型制作',text:'计划按现场构图制作模型。',role:'spine',focusRef:two,refs:[one,two]}
+]}),100)
+placed.registerOnHost(owner.signal)
+const roundTrip=exportReviewedStory(s,frame().index,owner.signal,100,lookup)
+const displayed=checkStoryDelivery(JSON.stringify(roundTrip),s,frame().index,100)
+assert.deepEqual(displayed.map(l=>[l.focusSeq,l.seq]),[[5,11],[11,11]])
+const archive=mod.exports.rememberReading([],j,'route','anchor',displayed)
+const replay=mod.exports.readingReplay(JSON.parse(JSON.stringify({sessionId,readings:archive})),sessionId)
+replay.capture(11,()=> 'anchor')
+const saved=replay.restore(j)[0].lines
+for(const lines of [displayed,saved]){
+ const r=readStory(frame().index,lines,{active:true})
+ assert.deepEqual(r.chapters.map(c=>c.evidence[0]),all.map(u=>u.unitId))
+ const outline=mod.exports.stageOutline([...r.chapters].reverse())
+ assert.deepEqual(outline.map(stage=>stage.focus.seq),[5,11])
+ assert.deepEqual(outline.map(stage=>stage.focus.unitId),all.map(u=>u.unitId))
+ assert.deepEqual(outline.map(stage=>stage.line.seq),[11,11])
+ assert.equal(mod.exports.stageOutline([r.chapters[1]]).length,1)
+ assert.equal(r.chapters[0].lines[0].heading,'核对校门位置')
+}
+assert.equal(readStory(frame().index,[{...displayed[0],focusSeq:999}],{active:true}).chapters.length,0)
+const siblings=[displayed[0],{...displayed[0],heading:'另一项检查',text:'核对照片的取景方向。'}]
+const view={index:frame().index,reading:readStory(frame().index,siblings,{active:true})}
+const node={kind:'unit',unitIds:[all[0].unitId]}
+for(const density of ['high','medium','low']){
+ const label=mod.exports.storyStepTitle(view,node,new Set(all.map(u=>u.unitId)),density)
+ assert.equal(label.split('\n')[0],displayed[0].heading)
+ assert.equal(label.includes('另一项检查'),false)
+}
+assert.equal(view.reading.chapters[0].lines.length,2)
+owner.abort()
 result.registerOnHost(peer.signal)
 const before=currentLines()
 assert.equal(before.length,2)

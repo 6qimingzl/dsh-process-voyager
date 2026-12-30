@@ -1,7 +1,8 @@
+import {reviewStatusLabel} from '../../core/errorReview.ts'
 import {restoreReadingFocus} from '../readingFocus.ts'
 import {storyLineBudget} from '../../core/fishboneLayout.ts'
 import {activityHeading} from '../../core/story/activity.ts'
-import {useStoryMap,storyPaths,storyMapGroups,stepRecordGroups,storyRound,storyNodeText,recordHeading,storyNodeUpdate,storyStepTitle,storyReadingText,storyVisibleUnits,storyUnitsAt} from '../storyMap.ts'
+import {useStoryMap,storyPaths,storyMapGroups,stepRecordGroups,storyRound,storyNodeText,recordHeading,storyNodeUpdate,storyTimeline,storyReadingText,storyVisibleUnits,storyUnitsAt} from '../storyMap.ts'
 import {StoryMapReader,StoryNodeRecord,StoryMapFocus,hasFullNodeReading} from './StoryMapReader.tsx'
 import {useDecisionGoal} from '../useDecisionGoal.ts'
 import {GoalReadSlot} from './GoalReadSlot.tsx'
@@ -578,10 +579,10 @@ function foldButtonText(node: FishboneNode, byId: ReadonlyMap<string, FishboneNo
   return { label: fillTemplate(t('fold.countAll'), { n: counts.total }), aria: fillTemplate(t('fold.ariaAll'), { n: counts.total }) }
 }
 
-function FishNodeButton({ node, terminalReply, stepText, stepNote, stepProposal, stepMode, reading, selected, dimmed, foldInfo, expanded, level, factsOnly, t, onClick, onToggleFold,acceptedVisible }: {
+function FishNodeButton({ node, terminalReply, stepText, stepNote, timeline, stepMode, reading, selected, dimmed, foldInfo, expanded, level, factsOnly, t, onClick, onToggleFold,acceptedVisible }: {
   terminalReply?:string
   stepNote?:string
-  stepProposal?:string
+  timeline?:ReturnType<typeof storyTimeline>
   stepText?:string
   stepMode?:boolean
   reading?:MapReading
@@ -602,10 +603,10 @@ function FishNodeButton({ node, terminalReply, stepText, stepNote, stepProposal,
   const readingTitle=acceptedVisible&&!factsOnly&&reading&&(reading.primary.category==='read'||reading.primary.category==='search')
     ?coveredReadingTitle([reading],lang,level):undefined
   const step=stepMode&&node.kind==='unit'
-  const interpretation=!!(stepProposal||stepNote||node.isAi)
+  const interpretation=!!(timeline?.length||stepNote||node.isAi)
   const lines=storyLineBudget(level,interpretation)
-  const [headline,...context]=stepProposal?.split('\n')??[]
-  const stepHeading=step?(headline||stepNote||stepText||activityHeading(node.tools??[],lang==='en')||(lang==='en'?'Operations':'操作记录')):undefined
+
+  const stepHeading=step?(stepNote||stepText||activityHeading(node.tools??[],lang==='en')||(lang==='en'?'Operations':'操作记录')):undefined
   const metadata = nodeMeta(node, t, pres.subtitle)
   const reads=node.tools??[]
   const groupedReads=settingsLang()==='zh'&&node.kind==='unit'&&!fishboneNodeUsesAiPresentation(node,factsOnly)&&reads.length>1&&
@@ -629,16 +630,22 @@ function FishNodeButton({ node, terminalReply, stepText, stepNote, stepProposal,
       dimmed ? 'is-dim' : '', selected ? 'is-selected' : '',
     ].join(' ')} aria-pressed={selected} onClick={onClick} data-node-id={node.id} data-kind={node.kind} data-review-pending={node.unresolvedAtEnd} data-role={node.role} data-path-kind={fishbonePathKind(node)} data-branch={node.isBranch ? 'true' : 'false'}
       style={dimmed ? { opacity: 0.32 } : undefined}>
-      <span className="dsv-fish-node-row">
-        <span className="dsv-fish-node-title" title={stepProposal||stepHeading} data-story-step-kind={step?(interpretation?'reading':'record'):undefined}
-          style={step?{display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:lines,overflow:'hidden',flexBasis:'100%',minWidth:0,lineHeight:'19px',fontWeight:interpretation?600:450,color:interpretation?'var(--dsv-fg)':'var(--dsv-fg2)'}:undefined} data-story-step-proposal={step&&stepProposal?"":undefined}>{stepHeading??(retryPending?title:readingTitle||shortAction||title)}</span>
+      {step&&timeline?.length?<span className="dsv-step-events" data-story-step-proposal="" role="list">
+        {timeline.map(({seq,title,action,state,failed,branch},i)=><span role="listitem" key={seq+':'+i} data-event-seq={seq} data-step-branch={branch}>
+          <small>#{seq}</small>
+          <span>{branch?<small>↳ {roleLabel(t,branch)}</small>:null}<span dir="auto" data-step-context="">{title}</span>
+           {action&&(level==='low'||level==='medium')&&action!==title?<small dir="auto">{action}</small>:null}
+           {state&&(failed||level==='low')?<small data-failed={failed}>{state}</small>:null}
+          </span>
+        </span>)}
+      </span>:<span className="dsv-fish-node-row">
+        <span className="dsv-fish-node-title" title={stepHeading} data-story-step-kind={step?(interpretation?'reading':'record'):undefined}
+          style={step?{display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:lines,overflow:'hidden',flexBasis:'100%',minWidth:0,lineHeight:'19px',fontWeight:interpretation?600:450,color:interpretation?'var(--dsv-fg)':'var(--dsv-fg2)'}:undefined}>{stepHeading??(retryPending?title:readingTitle||shortAction||title)}</span>
         {flag ? <span className={`dsv-fish-flag is-${node.role}`} data-role-flag={node.role}>{flag}</span> : null}
         {showRole ? <span className={`dsv-role ${roleClass(node.role)}`}>{roleLabel(t, node.role)}</span> : null}
-      </span>
-      
-      {step&&context.length>0?<span className="dsv-fish-node-meta" data-step-context="" dir="auto" style={{display:'-webkit-box',WebkitBoxOrient:'vertical',WebkitLineClamp:level==='low'?4:2,overflow:'hidden',lineHeight:'19px',overflowWrap:'anywhere',fontWeight:400}}>{context.join(' ')}</span>:null}
-      {step&&!stepProposal&&stepNote&&stepNote!==stepHeading?<span className="dsv-fish-node-meta dsv-fish-node-sub" data-story-step-update="" dir="auto">{lang==='en'?'Progress at this step: ':'当时的进展：'}{stepNote}</span>:null}
-      {step?<span className="dsv-fish-node-meta">{[node.waitingUser?(lang==='en'?'Needs your decision':'需要你确认'):'',reading?.receipts?.some(r=>r.outcome.code==='branch-awaiting-reply')?(lang==='en'?'Awaiting subtask':'分工尚未返回'):'',lang==='en'?(reads.length===1?'1 operation':reads.length+' operations'):(reads.length+' 次操作'),node.errorReview?.length?(lang==='en'?'Issues: ':'异常 ')+node.errorReview.length:''].filter(Boolean).join(' · ')}</span>:<>
+      </span>}
+      {step&&!timeline?.length&&stepNote&&stepNote!==stepHeading?<span className="dsv-fish-node-meta dsv-fish-node-sub" data-story-step-update="" dir="auto">{lang==='en'?'Progress at this step: ':'当时的进展：'}{stepNote}</span>:null}
+      {step?<span className="dsv-fish-node-meta">{[node.waitingUser?(lang==='en'?'Needs your decision':'需要你确认'):'',reading?.receipts?.some(r=>r.outcome.code==='branch-awaiting-reply')?(lang==='en'?'Awaiting subtask':'分工尚未返回'):'',lang==='en'?(reads.length===1?'1 operation':reads.length+' operations'):(reads.length+' 次操作'),reviewStatusLabel(node.errorReview,lang==='en')].filter(Boolean).join(' · ')}</span>:<>
       {terminalReply?<span className="dsv-fish-node-meta dsv-fish-node-sub"  data-map-final="">
         {terminalReply}
         {pres.subtitle?<><br/>{pres.subtitle}</>:null}
@@ -1167,8 +1174,8 @@ export function FishboneTab({
                 selected={selectedId === node.id} dimmed={dimmed(node)}
                 expanded={expandedErrorIds.has(node.id)} onToggleExpanded={() => toggleErrorExpanded(node.id)}
                 onSelect={() => toggle(node.id)} onEvidence={onEvidence} />
-              : <FishNodeButton node={node} stepProposal={hitSet.has(node.id)?storyStepTitle(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),viewLevel):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(node.id)?storyNodeText(stories.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en?'en':'zh')||recordHeading(stories.get(node.turnIndex),node.unitIds,en?'en':'zh'):undefined} terminalReply={node.kind==='goal'&&!node.isActive&&node.status==='completed'&&node.turnIndex===lastRound?.turnIndex?terminalReply:undefined} acceptedVisible={hitSet.has(node.id)} reading={readMeaning(node)} selected={selectedId === node.id} dimmed={dimmed(node)} foldInfo={foldInfo} expanded={expanded}
-                level={level} factsOnly={factsOnly} t={t} onClick={() => toggle(node.id)} onToggleFold={() => toggleExpanded(node.id)} />}
+              : <FishNodeButton node={node} timeline={hitSet.has(node.id)?storyTimeline(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(node.id)?storyNodeText(stories.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en?'en':'zh')||recordHeading(stories.get(node.turnIndex),node.unitIds,en?'en':'zh'):undefined} terminalReply={node.kind==='goal'&&!node.isActive&&node.status==='completed'&&node.turnIndex===lastRound?.turnIndex?terminalReply:undefined} acceptedVisible={hitSet.has(node.id)} reading={readMeaning(node)} selected={selectedId === node.id} dimmed={dimmed(node)} foldInfo={foldInfo} expanded={expanded}
+                level={viewLevel} factsOnly={factsOnly} t={t} onClick={() => toggle(node.id)} onToggleFold={() => toggleExpanded(node.id)} />}
           </div>
           {branches.length > 0 ? <div className="dsv-fish-branches" role="group" aria-label={en?'Branches of '+mapStructuralTitle(node,node.title,t):mapStructuralTitle(node,node.title,t)+'的分支'}>
             {branches.map((child) => {
@@ -1185,8 +1192,8 @@ export function FishboneTab({
                     selected={selectedId === child.id} dimmed={dimmed(child)}
                     expanded={expandedErrorIds.has(child.id)} onToggleExpanded={() => toggleErrorExpanded(child.id)}
                     onSelect={() => toggle(child.id)} onEvidence={onEvidence} />
-                  : <FishNodeButton node={child} stepProposal={hitSet.has(child.id)?storyStepTitle(stories?.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex),viewLevel):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(child.id)?storyNodeUpdate(stories?.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(child.id)?storyNodeText(stories.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex),en?'en':'zh')||recordHeading(stories.get(child.turnIndex),child.unitIds,en?'en':'zh'):undefined} acceptedVisible={hitSet.has(child.id)} reading={readMeaning(child)} selected={selectedId === child.id} dimmed={dimmed(child)} foldInfo={null} expanded={false}
-                    level={level} factsOnly={factsOnly} t={t} onClick={() => toggle(child.id)} onToggleFold={() => {}} />}
+                  : <FishNodeButton node={child} timeline={hitSet.has(child.id)?storyTimeline(stories?.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex),en):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(child.id)?storyNodeUpdate(stories?.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(child.id)?storyNodeText(stories.get(child.turnIndex),child,storyUnitsAt(storyHits,child.turnIndex),en?'en':'zh')||recordHeading(stories.get(child.turnIndex),child.unitIds,en?'en':'zh'):undefined} acceptedVisible={hitSet.has(child.id)} reading={readMeaning(child)} selected={selectedId === child.id} dimmed={dimmed(child)} foldInfo={null} expanded={false}
+                    level={viewLevel} factsOnly={factsOnly} t={t} onClick={() => toggle(child.id)} onToggleFold={() => {}} />}
               </div>
             })}
           </div> : null}
@@ -1206,8 +1213,8 @@ export function FishboneTab({
               selected={selectedId === node.id} dimmed={dimmed(node)}
               expanded={expandedErrorIds.has(node.id)} onToggleExpanded={() => toggleErrorExpanded(node.id)}
               onSelect={() => toggle(node.id)} onEvidence={onEvidence} />
-            : <FishNodeButton node={node} stepProposal={hitSet.has(node.id)?storyStepTitle(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),viewLevel):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(node.id)?storyNodeText(stories.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en?'en':'zh')||recordHeading(stories.get(node.turnIndex),node.unitIds,en?'en':'zh'):undefined} acceptedVisible={hitSet.has(node.id)} reading={readMeaning(node)} selected={selectedId === node.id} dimmed={dimmed(node)} foldInfo={null} expanded={false}
-              level={level} factsOnly={factsOnly} t={t} onClick={() => toggle(node.id)} onToggleFold={() => {}} />}
+            : <FishNodeButton node={node} timeline={hitSet.has(node.id)?storyTimeline(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en):undefined} stepNote={prefs.aiParticipation!=='full'&&hitSet.has(node.id)?storyNodeUpdate(stories?.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex))?.text:undefined} stepMode={!!stories} stepText={stories&&hitSet.has(node.id)?storyNodeText(stories.get(node.turnIndex),node,storyUnitsAt(storyHits,node.turnIndex),en?'en':'zh')||recordHeading(stories.get(node.turnIndex),node.unitIds,en?'en':'zh'):undefined} acceptedVisible={hitSet.has(node.id)} reading={readMeaning(node)} selected={selectedId === node.id} dimmed={dimmed(node)} foldInfo={null} expanded={false}
+              level={viewLevel} factsOnly={factsOnly} t={t} onClick={() => toggle(node.id)} onToggleFold={() => {}} />}
         </div>
       })}
     </div>}

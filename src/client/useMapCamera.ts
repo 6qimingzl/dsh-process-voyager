@@ -44,17 +44,26 @@ export function useMapCamera(){
   if(idle.current!==undefined)window.clearTimeout(idle.current)
   if(wheel)idle.current=window.setTimeout(()=>applyView(viewRef.current),90)
  },[applyView,paint])
+ // Sample the in-flight camera only when an input interrupts a zoom.
+ // The layer uses a top-left transform origin over the committed geometry.
+ const visibleView=React.useCallback(()=>{
+  const el=layer.current
+  if(!el||animation.current?.playState!=='running')return viewRef.current
+  const matrix=new DOMMatrix(getComputedStyle(el).transform)
+  const base=committed.current
+  return {k:base.k*matrix.a,x:base.x*matrix.a+matrix.e,y:base.y*matrix.a+matrix.f}
+ },[])
  // Animate the inverse transform of the new geometry. No layout or text
  // measurement is performed on animation frames.
  const stepView=(next:ViewState)=>{
-  const a=viewRef.current,k=a.k/next.k
+  const a=visibleView(),k=a.k/next.k
   applyView(next)
-  if(layer.current&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  if(layer.current&&viewRef.current!==a&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
    animation.current=layer.current.animate([
     {transform:`translate3d(${a.x-next.x*k}px,${a.y-next.y*k}px,0) scale(${k})`},
     {transform:'none'}
-   ],{duration:145,easing:'cubic-bezier(.2,.75,.24,1)'})
+   ],{id:'dsv-map-zoom',duration:170,easing:'cubic-bezier(.2,.75,.24,1)'})
   }
  }
- return {view,viewRef,layer,move,applyView,stepView}
+ return {view,viewRef,layer,move,applyView,stepView,visibleView}
 }

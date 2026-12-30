@@ -1,8 +1,25 @@
 {
   "name": "dsh-process-voyager",
-  "version": "0.1.0-beta.5.story.22",
+  "version": "0.1.0-beta.6",
   "description": "在对话右侧跟进长任务。查看当前进展和需要你确认的事项，用流程图回顾关键步骤，点开操作记录查看原文。",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/6qimingzl/dsh-process-voyager.git"
+  },
+  "homepage": "https://github.com/6qimingzl/dsh-process-voyager#readme",
+  "bugs": {
+    "url": "https://github.com/6qimingzl/dsh-process-voyager/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "process-visualization",
+    "task-progress",
+    "workflow"
+  ],
   "engines": {
     "dsh": "^0.3.0-rc.2 || 0.4.0-rc.1",
     "node": ">=22"
@@ -19,10 +36,7 @@
     "cordis.patch.yml",
     "locale/zh.json",
     "locale/en.json",
-    "docs/DETAIL.md",
-    "docs/DETAIL.en.md",
-    "docs/preview.zh.png",
-    "docs/preview.en.png",
+    "docs",
     "PRIVACY.md",
     "CHANGELOG.md",
     "icon.svg",
