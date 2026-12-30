@@ -4,7 +4,7 @@
 <p align="center"><strong>在 DeepSeek Harness 里跟进长任务，从一句进展回到具体操作。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/6qimingzl/dsh-process-voyager/releases"><img alt="最新 Release" src="https://img.shields.io/github/v/release/6qimingzl/dsh-process-voyager?include_prereleases&label=release"></a>
+  <a href="https://github.com/6qimingzl/dsh-process-voyager/releases/tag/v0.1.0-beta.6"><img alt="最新 Release" src="https://img.shields.io/github/v/release/6qimingzl/dsh-process-voyager?include_prereleases&label=release"></a>
   <img alt="DeepSeek Harness 插件" src="https://img.shields.io/badge/DeepSeek%20Harness-plugin-4D6BFE">
   <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
 </p>
@@ -79,7 +79,7 @@
 
 ### 1. 下载安装包
 
-从 [GitHub Releases](https://github.com/6qimingzl/dsh-process-voyager/releases/latest) 下载 `dsh-process-voyager-0.1.0-beta.6.tgz`。需要核对文件时，Windows PowerShell 可运行：
+从 [GitHub Release v0.1.0-beta.6](https://github.com/6qimingzl/dsh-process-voyager/releases/tag/v0.1.0-beta.6) 下载 `dsh-process-voyager-0.1.0-beta.6.tgz`。需要核对文件时，Windows PowerShell 可运行：
 
 ```powershell
 Get-FileHash .\dsh-process-voyager-0.1.0-beta.6.tgz -Algorithm SHA256
@@ -256,7 +256,8 @@ AI 主导有时会接受与原文相反的描述。可以展开「概括引用�
 遇到问题或想讨论使用场景，可以：
 
 - 在 [GitHub Issues](https://github.com/6qimingzl/dsh-process-voyager/issues) 提交问题，附上 DSH 与插件版本、概括模式、复现步骤、预期与实际结果。截图请遮住账号、文件路径和对话中的敏感内容，不需要上传完整会话。
-- 到 [DSH 插件社区](https://github.com/moyuqing-man/dsh-plugin-community) 查看其他插件的使用反馈与讨论，或在「插件展示」中交流。
+- 到 [DSH 插件社区 · 插件展示帖](https://github.com/moyuqing-man/dsh-plugin-community/discussions/8) 查看本帖或参与讨论，也欢迎看看社区里的其他插件。
+- 插件市场收录申请：[awesome-dsh-plugin PR #28328](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/28328)。
 - 欢迎提交 PR；较大的功能改动请先开 Issue 说明场景，再开始实现。
 
 <details>
